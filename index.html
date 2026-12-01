@@ -6353,10 +6353,11 @@ async function initSanteView(){
   const workouts = await _pageAll(sb,'whoop_workouts','local_date,duration_min,activity,strain,z4,z5','local_date');
   if(!cycles.length){ host.innerHTML = santeMsg("Aucune donnée Whoop dans ta base pour l'instant."); return; }
   const flagged = await _pageAll(sb,'v_hr_flagged','wake_date,recovery,excess,next_recovery','cycle_start');
-  let journalGap=[], creuser=[];
+  let journalGap=[], creuser=[], lieu=[];
   try{ journalGap=((await sb.from('v_journal_gap').select('*').limit(400)).data)||[]; }catch(e){}
   try{ creuser=((await sb.from('v_creuser_journal').select('*').limit(400)).data)||[]; }catch(e){}
-  _sante = { cycles, workouts, flagged, journalGap, creuser };
+  try{ lieu=((await sb.from('v_lieu_stats').select('*').limit(50)).data)||[]; }catch(e){}
+  _sante = { cycles, workouts, flagged, journalGap, creuser, lieu };
   renderSanteShell(host);
 }
 function _mean(a){ a = a.filter(x => x!=null && !isNaN(x)).map(Number); return a.length ? a.reduce((s,x)=>s+x,0)/a.length : null; }
@@ -6420,7 +6421,7 @@ function renderSanteCards(cyc){
   </div>`;
 }
 
-const SANTE_TABS=[['tend','Tendances'],['sommeil','Sommeil'],['entr','Entraînement'],['fc','FC du jour'],['creuser','Jours à creuser'],['journal','Journal'],['j30','30 jours']];
+const SANTE_TABS=[['tend','Tendances'],['sommeil','Sommeil'],['entr','Entraînement'],['fc','FC du jour'],['creuser','Jours à creuser'],['lieux','Lieux'],['journal','Journal'],['j30','30 jours']];
 function renderSanteShell(host){
   host.innerHTML = renderSanteCards(_sante.cycles)
     + `<div class="sante-subnav">${SANTE_TABS.map(([k,l])=>`<button class="stab" data-k="${k}" onclick="santeTab('${k}')">${l}</button>`).join('')}</div>`
@@ -6438,6 +6439,7 @@ function santeTab(k){
   else if(k==='fc') b.innerHTML=tabFC(_sante.flagged);
   else if(k==='creuser') b.innerHTML=tabCreuser(_sante.creuser);
   else if(k==='journal') b.innerHTML=tabJournal(_sante.journalGap);
+  else if(k==='lieux') b.innerHTML=tabLieux(_sante.lieu);
   else if(k==='j30') b.innerHTML=tabJours30(_sante.cycles);
 }
 let _hoverWired=false;
@@ -6635,6 +6637,31 @@ function divBars(items, fmt){
 }
 
 /* ---- onglet Journal ---- */
+function tabLieux(rows){
+  if(!rows || !rows.length) return santeMsg("Pas encore de données de lieu. Elles se construisent à mesure que tes séjours sont renseignés.");
+  rows = rows.map(r=>({...r, recovery:Number(r.recovery), hrv:Number(r.hrv), rhr:Number(r.rhr), asleep_min:Number(r.asleep_min), strain:Number(r.strain), n:Number(r.n_jours)}));
+  const home = rows.find(r=>r.base);
+  const homeRec = home ? home.recovery : null;
+  const big = rows.filter(r=>r.n>=7).sort((a,b)=>b.recovery-a.recovery);
+  const small = rows.filter(r=>r.n<7);
+  const row = (r)=>{
+    const w=Math.min(100, r.recovery);
+    const isHome=r.base;
+    const col=isHome?'#60a5fa':(r.recovery>=67?'#22c55e':(r.recovery>=50?'#f59e0b':'#f87171'));
+    let tag;
+    if(isHome) tag='<span style="color:var(--muted)">réf.</span>';
+    else if(homeRec!=null){ const d=r.recovery-homeRec; tag=`<span style="color:${d>0?'#22c55e':'#f87171'}">${d>0?'+':''}${d.toFixed(1)}</span>`; }
+    else tag='';
+    const tip=`${r.place} — récup ${r.recovery}% · HRV ${r.hrv} · RHR ${r.rhr} · sommeil ${_hm(r.asleep_min/60)} · strain ${r.strain} · n=${r.n}`;
+    return `<div class="rel-row" data-tip="${tip}"><span class="rl" style="${isHome?'font-weight:600':''}">${r.place}${isHome?' 🏠':''}</span>
+      <div class="rtrack"><div class="rfill" style="width:${w}%;background:${col}"></div></div>
+      <span class="rv">${Math.round(r.recovery)}%<span class="rn">${tag} · n=${r.n}</span></span></div>`;
+  };
+  const note=`<div class="disclaimer" style="margin-bottom:10px">Récupération moyenne par lieu — maladie et lendemains de gros trainings exclus. « réf. » = ta maison de Bangkok ; les autres sont en écart par rapport à elle. Écarts modestes et en partie confondus (saison, vacances = strain plus bas, sorties) : des tendances, pas des verdicts.</div>`;
+  const smallNote=small.length?`<div class="disclaimer" style="margin-top:10px">Trop peu de jours pour être fiables : ${small.map(r=>r.place+' (n='+r.n+')').join(', ')}.</div>`:'';
+  const concl=`<div class="disclaimer" style="margin-top:12px">Lecture : ta maison de Bangkok n'est pas ton point faible — elle devance tes lieux en France. Ce qui la dépasse, ce sont les hôtels frais en voyage détendu. Levier : chambre plus <b>fraîche, sombre, silencieuse</b> plutôt que déménager.</div>`;
+  return `<div class="rel-block"><h4>Récup par lieu — maison vs ailleurs</h4>${note}${big.map(row).join('')}${smallNote}${concl}</div>`;
+}
 function tabJournal(gap){
   const items=(gap||[]).map(g=>({q:g.question, ry:Number(g.rec_yes), rn:Number(g.rec_no), ny:Number(g.n_yes), nn:Number(g.n_no)}))
     .filter(g=>g.ny>=30 && g.nn>=30 && !isNaN(g.ry) && !isNaN(g.rn))
