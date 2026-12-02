@@ -602,6 +602,14 @@
     </div>
     <div class="disclaimer">Mêmes chiffres que l'étoile ci-dessus, mais en lecture linéaire : les barres horizontales montrent d'un coup d'œil tes points forts et les mouvements à travailler. La force relative compare ta charge à ton poids de corps ; les percentiles te situent face aux autres.</div>
   </div>
+  <div class="force-card" id="chargesCard" style="margin-top:14px"></div>
+  <style>
+  .charge-item{padding:8px 0;border-bottom:1px solid #22262f}
+  .charge-item:last-child{border-bottom:none}
+  .charge-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+  .charge-l{font-weight:600}
+  .charge-v{font-variant-numeric:tabular-nums;color:#e7edf3}
+  </style>
 </div>
 
 <div id="historyPanel">
@@ -4917,6 +4925,7 @@ function showView(view){
     btnStr.classList.add("active");
     loadStrengthProfile();
     calculateAndRenderRadar();
+    renderCharges();
   } else if(view === "history"){
     historyPanel.style.display = "block";
     btnHist.classList.add("active");
@@ -6727,6 +6736,37 @@ function tabCreuser(creuser){
     <div class="disclaimer" style="margin-bottom:12px">Part de « oui » les jours à FC excédentaire vs les autres jours. Un écart <b>positif</b> (rouge) = tu réponds plus souvent « oui » ces jours-là.</div>
     <div class="sante-table-wrap"><table class="sante-table"><thead><tr><th>Question</th><th>Jours retenus</th><th>Autres</th><th>Écart (pts)</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
 }
+/* ---- Repères de charge (dans Force & Niveaux) ---- */
+async function renderCharges(){
+  const el = document.getElementById('chargesCard');
+  if(!el) return;
+  const sb = window.__sb;
+  const head = '<h3>🏷️ Repères de charge</h3>';
+  if(!sb){ el.innerHTML = head+'<div class="disclaimer">Connecte-toi (pastille Sync) pour voir tes repères de charge synchronisés.</div>'; return; }
+  let sess; try{ sess=(await sb.auth.getSession()).data.session; }catch(e){ sess=null; }
+  if(!sess){ el.innerHTML = head+'<div class="disclaimer">Connecte-toi avec ton code pour afficher tes repères de charge.</div>'; return; }
+  let rows=[];
+  try{ rows = ((await sb.from('benchmarks').select('*').eq('category','charge').order('date')).data)||[]; }catch(e){}
+  if(!rows.length){ el.innerHTML = head+'<div class="disclaimer">Tes charges de travail récentes s\'afficheront ici au fil de ce que tu me donnes (ex. 3×50kg push press @ RPE 8,75).</div>'; return; }
+  const byTest={};
+  rows.forEach(function(r){ (byTest[r.test]=byTest[r.test]||[]).push(r); });
+  const cards = Object.keys(byTest).sort(function(a,b){ return String((byTest[b][byTest[b].length-1].date)||'').localeCompare(String((byTest[a][byTest[a].length-1].date)||'')); }).map(function(t){
+    const hist = byTest[t].slice().sort(function(a,b){return String(a.date).localeCompare(String(b.date));});
+    const last = hist[hist.length-1];
+    const label = last.label || t;
+    const main = last.value_text || (((last.reps?last.reps+'×':'')+last.value+(last.unit||''))+(last.rpe?(' @ RPE '+last.rpe):''));
+    let trend='';
+    if(hist.length>=2){ const prev=hist[hist.length-2];
+      if(last.value!=null && prev.value!=null){ const d=Number(last.value)-Number(prev.value); if(d!==0) trend=' <span style="color:'+(d>0?'#22c55e':'#f87171')+'">'+(d>0?'+':'')+d+(last.unit||'')+'</span>'; } }
+    const note = last.notes ? '<div class="disclaimer" style="margin:2px 0 0">'+last.notes+'</div>' : '';
+    const histLine = hist.length>1 ? '<div style="font-size:.72rem;color:#8b919e;margin-top:3px">Historique : '+hist.map(function(h){return (h.value_text||(h.value+(h.unit||'')))+' ('+String(h.date||'').slice(5)+')';}).join(' → ')+'</div>' : '';
+    return '<div class="charge-item"><div class="charge-top"><span class="charge-l">'+label+'</span><span class="charge-v">'+main+trend+'</span></div>'+note+histLine+'</div>';
+  }).join('');
+  el.innerHTML = head
+    + '<div class="disclaimer" style="margin-bottom:10px">Tes charges de travail récentes (hors 1RM), pour choisir tes poids et suivre la progression. Je les ajoute à mesure que tu me donnes tes séries.</div>'
+    + cards;
+}
+
 /* ============================================================
    PROGRESSION — profil Leonardo, benchmarks, bibliothèque WODs, semaine
    ============================================================ */
@@ -6795,7 +6835,7 @@ function progBenchmarks(rows){
   const baseRows = PROG_BASE.map(function(x){return testRow(x[0],x[1]);}).join('');
   const etalRows = PROG_ETAL.map(function(x){return testRow(x[0],x[1]);}).join('');
   const known = {}; PROG_BASE.concat(PROG_ETAL).forEach(function(x){known[x[0]]=1;});
-  const others = Object.keys(byTest).filter(function(t){return !known[t];});
+  const others = Object.keys(byTest).filter(function(t){return !known[t] && (byTest[t][0]||{}).category!=='charge';});
   const otherRows = others.map(function(t){ const l=(byTest[t][0].label)||t; return testRow(t,l); }).join('');
   return '<h3>📏 Benchmarks dans le temps</h3>'
     + '<div class="disclaimer" style="margin-bottom:8px">La base (tests simples, toutes les 6-8 sem) et les étalons (Fran, 22.1). « à mesurer » = pas encore posé.</div>'
