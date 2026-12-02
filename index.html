@@ -6834,14 +6834,24 @@ function progBenchmarks(rows){
   }
   const baseRows = PROG_BASE.map(function(x){return testRow(x[0],x[1]);}).join('');
   const etalRows = PROG_ETAL.map(function(x){return testRow(x[0],x[1]);}).join('');
-  const known = {}; PROG_BASE.concat(PROG_ETAL).forEach(function(x){known[x[0]]=1;});
-  const others = Object.keys(byTest).filter(function(t){return !known[t] && (byTest[t][0]||{}).category!=='charge';});
-  const otherRows = others.map(function(t){ const l=(byTest[t][0].label)||t; return testRow(t,l); }).join('');
+  const used = {}; PROG_BASE.concat(PROG_ETAL).forEach(function(x){used[x[0]]=1;});
+  function catSection(cat){
+    const ts = Object.keys(byTest).filter(function(t){ return (byTest[t][0]||{}).category===cat; });
+    ts.sort(function(a,b){ return String((byTest[a][0].label)||a).localeCompare(String((byTest[b][0].label)||b)); });
+    return ts.map(function(t){ return testRow(t, (byTest[t][0].label)||t); }).join('');
+  }
+  const moteurRows = catSection('moteur');
+  const gymRows = catSection('gym');
+  const autres = Object.keys(byTest).filter(function(t){ const c=(byTest[t][0]||{}).category; return !used[t] && c!=='charge' && c!=='moteur' && c!=='gym'; });
+  const autresRows = autres.map(function(t){ return testRow(t,(byTest[t][0].label)||t); }).join('');
+  const sub = function(t){ return '<div style="font-size:.78rem;color:#8b919e;margin:10px 0 4px">'+t+'</div>'; };
   return '<h3>📏 Benchmarks dans le temps</h3>'
     + '<div class="disclaimer" style="margin-bottom:8px">La base (tests simples, toutes les 6-8 sem) et les étalons (Fran, 22.1). « à mesurer » = pas encore posé.</div>'
     + '<div style="font-size:.78rem;color:#8b919e;margin:4px 0">La base</div>'+baseRows
-    + '<div style="font-size:.78rem;color:#8b919e;margin:10px 0 4px">Les étalons</div>'+etalRows
-    + (otherRows?('<div style="font-size:.78rem;color:#8b919e;margin:10px 0 4px">Autres repères</div>'+otherRows):'');
+    + sub('Les étalons')+etalRows
+    + (moteurRows?(sub('🚴 Moteur')+moteurRows):'')
+    + (gymRows?(sub('🤸 Gym')+gymRows):'')
+    + (autresRows?(sub('Autres repères')+autresRows):'');
 }
 
 function progLibrary(sessions){
