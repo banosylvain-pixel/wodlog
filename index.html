@@ -496,6 +496,7 @@
   <button onclick="showView('search')" id="btnViewSearch">🔍 Par mouvement</button>
   <button onclick="showView('plan')" id="btnViewPlan">🎯 Plan Open 2026</button>
   <button onclick="showView('sante')" id="btnViewSante">🫀 Santé</button>
+  <button onclick="showView('prog')" id="btnViewProg">📊 Progression</button>
 </div>
 
 <div class="nav-bar">
@@ -941,6 +942,22 @@
     <p>Lu en direct depuis ta base : récupération, HRV, pouls au repos, sommeil, et ce qui les fait bouger. Le croisement avec tes WOD viendra dans un onglet à part, quand tes séances se seront accumulées.</p>
   </div>
   <div id="santeBody"></div>
+</div>
+
+<div id="progPanel" style="display:none">
+  <style>
+  .dom-row{display:flex;flex-wrap:wrap;gap:8px}
+  .dom-pill{display:flex;align-items:center;gap:6px;padding:7px 11px;border-radius:999px;border:1px solid #2a2e38;background:#171a21;color:#8b919e;font-size:.82rem;opacity:.5}
+  .dom-pill.on{opacity:1;border-color:#22c55e;color:#e7edf3;background:#14321f}
+  .dom-emoji{font-size:1rem}
+  .prog-wod{margin:8px 0 14px}
+  .prog-wod-t{font-weight:600;margin-bottom:4px}
+  </style>
+  <div class="plan-hero" style="background:linear-gradient(135deg,#1a2a3a,#171a21);">
+    <h2>📊 Progression</h2>
+    <p>Ton profil complet, tes benchmarks dans le temps, ta bibliothèque de WODs ré-essayables, et ta semaine — lu en direct depuis ta base.</p>
+  </div>
+  <div id="progBody"></div>
 </div>
 
 <div id="app"></div>
@@ -4877,6 +4894,8 @@ function showView(view){
   const btnPlan = document.getElementById("btnViewPlan");
   const santePanel = document.getElementById("santePanel");
   const btnSante = document.getElementById("btnViewSante");
+  const progPanel = document.getElementById("progPanel");
+  const btnProg = document.getElementById("btnViewProg");
 
   app.style.display = "none";
   navBar.style.display = "none";
@@ -4886,7 +4905,8 @@ function showView(view){
   if(searchPanel) searchPanel.style.display = "none";
   if(planPanel) planPanel.style.display = "none";
   if(santePanel) santePanel.style.display = "none";
-  [btnCal, btnStr, btnHist, btnReh, btnSearch, btnPlan, btnSante].forEach(b => { if(b) b.classList.remove("active"); });
+  if(progPanel) progPanel.style.display = "none";
+  [btnCal, btnStr, btnHist, btnReh, btnSearch, btnPlan, btnSante, btnProg].forEach(b => { if(b) b.classList.remove("active"); });
 
   if(view === "calendar"){
     app.style.display = "block";
@@ -4917,6 +4937,10 @@ function showView(view){
     santePanel.style.display = "block";
     btnSante.classList.add("active");
     initSanteView();
+  } else if(view === "prog"){
+    progPanel.style.display = "block";
+    btnProg.classList.add("active");
+    initProgView();
   }
 }
 
@@ -5327,6 +5351,7 @@ function calculateAndRenderRadar(){
     }
   });
 
+  window._lastRadar = { results: results, bw: bw };
   renderRadar(results);
   renderStrengthBars(results, bw);
 }
@@ -6701,6 +6726,135 @@ function tabCreuser(creuser){
   return `<div class="sante-sec"><h3>🔎 Ce que disait ton journal les jours « retenus »</h3>
     <div class="disclaimer" style="margin-bottom:12px">Part de « oui » les jours à FC excédentaire vs les autres jours. Un écart <b>positif</b> (rouge) = tu réponds plus souvent « oui » ces jours-là.</div>
     <div class="sante-table-wrap"><table class="sante-table"><thead><tr><th>Question</th><th>Jours retenus</th><th>Autres</th><th>Écart (pts)</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+}
+/* ============================================================
+   PROGRESSION — profil Leonardo, benchmarks, bibliothèque WODs, semaine
+   ============================================================ */
+let _prog = null;
+
+async function initProgView(){
+  const host = document.getElementById('progBody');
+  if(!host) return;
+  const sb = window.__sb;
+  if(!sb){ host.innerHTML = santeMsg("Synchronisation indisponible (hors-ligne ?). Reviens quand tu es connecté."); return; }
+  let sess;
+  try { sess = (await sb.auth.getSession()).data.session; } catch(e){ sess = null; }
+  if(!sess){ host.innerHTML = santeMsg("Connecte-toi avec ton code (pastille « Sync » en haut à droite) pour voir ta progression."); return; }
+  host.innerHTML = santeMsg("Chargement…");
+  let benchmarks=[], sessions=[];
+  try{ benchmarks = ((await sb.from('benchmarks').select('*').order('date')).data)||[]; }catch(e){}
+  try{ sessions = ((await sb.from('wod_sessions').select('date,slot,box,city,type,title,movements,loads,score,feel,feeling,notes').order('date')).data)||[]; }catch(e){}
+  _prog = { benchmarks: benchmarks, sessions: sessions };
+  host.innerHTML =
+      '<div class="sante-sec">'+progLeonardo()+'</div>'
+    + '<div class="sante-sec">'+progSemaine(_prog.sessions)+'</div>'
+    + '<div class="sante-sec">'+progBenchmarks(_prog.benchmarks)+'</div>'
+    + '<div class="sante-sec">'+progLibrary(_prog.sessions)+'</div>';
+}
+
+function progLeonardo(){
+  try{ if(typeof loadStrengthProfile==='function') loadStrengthProfile(); }catch(e){}
+  try{ if(typeof calculateAndRenderRadar==='function') calculateAndRenderRadar(); }catch(e){}
+  const r = window._lastRadar && window._lastRadar.results;
+  const base = '<h3>🎯 Ton profil « Leonardo » — monte le plancher</h3>';
+  if(!r) return base+'<div class="disclaimer">Renseigne tes maxes dans 💪 Force &amp; Niveaux pour voir ton plancher et ton écart.</div>';
+  const entries = Object.keys(r).filter(function(k){return r[k]!=null;}).map(function(k){return {k:k,label:(LIFT_LABELS[k]||k),v:Math.round(r[k])};});
+  if(entries.length<3) return base+'<div class="disclaimer">Renseigne au moins 3 maxes dans 💪 Force &amp; Niveaux.</div>';
+  entries.sort(function(a,b){return a.v-b.v;});
+  const floor=entries[0], ceil=entries[entries.length-1], spread=ceil.v-floor.v;
+  const bars = entries.slice(0,3).map(function(e){
+    const w=Math.min(100,e.v), col=e.v>=50?'#22c55e':(e.v>=20?'#f59e0b':'#f87171');
+    return '<div class="rel-row" title="'+e.label+' : '+e.v+'e percentile"><span class="rl">'+e.label+'</span><div class="rtrack"><div class="rfill" style="width:'+w+'%;background:'+col+'"></div></div><span class="rv">'+e.v+'ᵉ</span></div>';
+  }).join('');
+  return base
+    + '<div class="scards" style="margin-bottom:12px">'
+    + '<div class="scard"><div class="sc-l">Ton plancher</div><div class="sc-v">'+floor.v+'ᵉ</div><div class="sc-s">le plus bas : <b>'+floor.label+'</b></div></div>'
+    + '<div class="scard"><div class="sc-l">Ton écart</div><div class="sc-v">'+spread+' pts</div><div class="sc-s">plafond '+ceil.v+'ᵉ ('+ceil.label+')</div></div>'
+    + '</div>'
+    + '<div class="disclaimer" style="margin-bottom:8px">Être complet, c\'est <b>monter le plancher et resserrer l\'écart</b>, pas pousser tes pics. Tes 3 points les plus bas, à prioriser :</div>'
+    + bars
+    + '<div class="disclaimer" style="margin-top:8px">Profil de <b>force</b> (percentiles, 45 ans). Les tests gym/gainage/moteur enrichiront ce profil à mesure que tu poses tes benchmarks.</div>';
+}
+
+const PROG_BASE = [['vup_max','V-up max'],['strict_pullup_max','Tractions strictes'],['pushup_max','Pompes max'],['hollow_s','Hollow hold'],['lsit_s','L-sit']];
+const PROG_ETAL = [['fran','Fran'],['open_22_1','Open 22.1']];
+function progBenchmarks(rows){
+  rows = rows||[];
+  const byTest = {};
+  rows.forEach(function(r){ (byTest[r.test]=byTest[r.test]||[]).push(r); });
+  const fmt = function(r){ return r.value_text || (r.value!=null ? (r.value+(r.unit?(' '+r.unit):'')) : '—'); };
+  function testRow(test,label){
+    const hist = (byTest[test]||[]).slice().sort(function(a,b){return String(a.date).localeCompare(String(b.date));});
+    if(!hist.length) return '<div class="rel-row" style="opacity:.55"><span class="rl">'+label+'</span><div class="rtrack"></div><span class="rv" style="color:#8b919e">à mesurer</span></div>';
+    const last=hist[hist.length-1];
+    let delta='';
+    if(hist.length>=2){ const prev=hist[hist.length-2];
+      if(last.value!=null && prev.value!=null){ const d=Number(last.value)-Number(prev.value); delta=' <span style="color:'+(d===0?'#8b919e':(d>0?'#22c55e':'#f87171'))+'">'+(d>0?'+':'')+d+'</span>'; } }
+    return '<div class="rel-row" title="'+label+' — '+hist.length+' mesure(s)"><span class="rl">'+label+'</span><div class="rtrack"></div><span class="rv">'+fmt(last)+delta+'<span class="rn">'+last.date+'</span></span></div>';
+  }
+  const baseRows = PROG_BASE.map(function(x){return testRow(x[0],x[1]);}).join('');
+  const etalRows = PROG_ETAL.map(function(x){return testRow(x[0],x[1]);}).join('');
+  const known = {}; PROG_BASE.concat(PROG_ETAL).forEach(function(x){known[x[0]]=1;});
+  const others = Object.keys(byTest).filter(function(t){return !known[t];});
+  const otherRows = others.map(function(t){ const l=(byTest[t][0].label)||t; return testRow(t,l); }).join('');
+  return '<h3>📏 Benchmarks dans le temps</h3>'
+    + '<div class="disclaimer" style="margin-bottom:8px">La base (tests simples, toutes les 6-8 sem) et les étalons (Fran, 22.1). « à mesurer » = pas encore posé.</div>'
+    + '<div style="font-size:.78rem;color:#8b919e;margin:4px 0">La base</div>'+baseRows
+    + '<div style="font-size:.78rem;color:#8b919e;margin:10px 0 4px">Les étalons</div>'+etalRows
+    + (otherRows?('<div style="font-size:.78rem;color:#8b919e;margin:10px 0 4px">Autres repères</div>'+otherRows):'');
+}
+
+function progLibrary(sessions){
+  sessions = (sessions||[]).filter(function(s){return s.title;});
+  if(!sessions.length) return '<h3>📚 Bibliothèque de WODs</h3><div class="disclaimer">Tes WODs s\'ajouteront ici, estampillés du box.</div>';
+  const norm = function(t){ return t.replace(/["«»]/g,'').trim().toLowerCase(); };
+  const byName = {};
+  sessions.forEach(function(s){ (byName[norm(s.title)]=byName[norm(s.title)]||[]).push(s); });
+  const redone = Object.keys(byName).filter(function(n){return byName[n].length>=2;});
+  let redoneHtml='';
+  if(redone.length){
+    redoneHtml = '<div style="font-size:.78rem;color:#8b919e;margin:4px 0 6px">🔁 Refaits — comparaison</div>' + redone.map(function(n){
+      const arr=byName[n].slice().sort(function(a,b){return String(a.date).localeCompare(String(b.date));});
+      const title=arr[arr.length-1].title;
+      const trs=arr.map(function(s){return '<tr><td>'+s.date+'</td><td>'+(s.box||'—')+'</td><td>'+(s.score||s.feel||'—')+'</td><td>'+(s.feeling!=null?s.feeling+'/10':'—')+'</td></tr>';}).join('');
+      return '<div class="prog-wod"><div class="prog-wod-t">'+title+'</div><table class="sante-table"><thead><tr><th>Date</th><th>Box</th><th>Score</th><th>Ressenti</th></tr></thead><tbody>'+trs+'</tbody></table></div>';
+    }).join('');
+  }
+  const byBox={};
+  sessions.forEach(function(s){ (byBox[s.box||'—']=byBox[s.box||'—']||[]).push(s); });
+  const listHtml = Object.keys(byBox).sort().map(function(box){
+    const arr=byBox[box].slice().sort(function(a,b){return String(b.date).localeCompare(String(a.date));});
+    const items=arr.map(function(s){ const mv=(s.movements||'').replace(/"/g,'&quot;').slice(0,160); return '<div class="rel-row" title="'+mv+'"><span class="rl">'+s.title+'</span><div class="rtrack"></div><span class="rv">'+(s.feeling!=null?s.feeling+'/10':'')+'<span class="rn">'+s.date+'</span></span></div>';}).join('');
+    return '<div style="font-size:.78rem;color:#8b919e;margin:10px 0 4px">📍 '+box+' ('+arr.length+')</div>'+items;
+  }).join('');
+  return '<h3>📚 Bibliothèque de WODs</h3>'
+    + '<div class="disclaimer" style="margin-bottom:8px">Tes séances par box. Quand tu refais un WOD nommé, ses passages s\'empilent pour comparer.</div>'
+    + redoneHtml + listHtml;
+}
+
+const DOMAINS = [
+  ['tirer','Tirer','💪', /pull.?up|traction|\brow\b|rowing|renegade|muscle.?up|c2b|chest.?to.?bar|bmu|ring row|tirage/i],
+  ['pousser','Pousser','🙌', /push.?up|pompe|bench|press|jerk|\bdip|hspu|handstand push|wall ?ball|thruster|overhead/i],
+  ['squat','Squat','🦵', /squat|wall ?ball|thruster|pistol|lunge|fente/i],
+  ['charniere','Charnière','🏋️', /deadlift|soulev|clean|snatch|swing|kettlebell|\bkb\b|rdl|good ?morning|hinge/i],
+  ['gainage','Gainage','🧱', /v-?up|hollow|l-?sit|plank|gainage|toes.?to.?bar|t2b|sit.?up|renegade|abdo/i],
+  ['moteur','Moteur','🚴', /\brun\b|course|rowing|rameur|\brow\b|bike|vélo|velo|assault|echo|double under|\bdu\b|burpee|shuttle|\bcal\b|calorie|skierg/i]
+];
+function progSemaine(sessions){
+  sessions = sessions||[];
+  const since=new Date(Date.now()-7*86400000).toISOString().slice(0,10);
+  const week = sessions.filter(function(s){ return s.date && s.date >= since; });
+  const text = week.map(function(s){ return ((s.title||'')+' '+(s.movements||'')+' '+(s.type||'')+' '+(s.loads||'')); }).join(' || ');
+  const pills = DOMAINS.map(function(d){
+    const on=d[3].test(text);
+    return '<div class="dom-pill'+(on?' on':'')+'" title="'+(on?'touché':'manquant')+' cette semaine"><span class="dom-emoji">'+d[2]+'</span><span class="dom-l">'+d[1]+'</span></div>';
+  }).join('');
+  const missing = DOMAINS.filter(function(d){return !d[3].test(text);}).map(function(d){return d[1];});
+  const n = 6 - missing.length;
+  const msg = week.length===0 ? "Aucune séance loguée ces 7 derniers jours."
+    : (missing.length===0 ? "Semaine complète — tu as touché les 6 domaines. 👏"
+      : (n+'/6 domaines touchés. À caser : <b>'+missing.join(', ')+'</b>.'));
+  return '<h3>🗓️ Complétude de la semaine</h3><div class="dom-row">'+pills+'</div><div class="disclaimer" style="margin-top:10px">'+msg+'</div>';
 }
 </script>
 
