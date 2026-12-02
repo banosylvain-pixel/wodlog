@@ -960,6 +960,7 @@
   .dom-emoji{font-size:1rem}
   .prog-wod{margin:8px 0 14px}
   .prog-wod-t{font-weight:600;margin-bottom:4px}
+  .prog-sel{width:100%;max-width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid var(--border,#2a2e38);background:var(--card,#171a21);color:var(--text,#e8e9ec);font-size:.9rem;font-weight:600;-webkit-appearance:none;appearance:none;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238b919e' stroke-width='2.5'><path d='M6 9l6 6 6-6'/></svg>");background-repeat:no-repeat;background-position:right 12px center}
   </style>
   <div class="plan-hero" style="background:linear-gradient(135deg,#1a2a3a,#171a21);">
     <h2>📊 Progression</h2>
@@ -6781,15 +6782,18 @@ async function initProgView(){
   try { sess = (await sb.auth.getSession()).data.session; } catch(e){ sess = null; }
   if(!sess){ host.innerHTML = santeMsg("Connecte-toi avec ton code (pastille « Sync » en haut à droite) pour voir ta progression."); return; }
   host.innerHTML = santeMsg("Chargement…");
-  let benchmarks=[], sessions=[];
+  let benchmarks=[], sessions=[], strength=[];
   try{ benchmarks = ((await sb.from('benchmarks').select('*').order('date')).data)||[]; }catch(e){}
   try{ sessions = ((await sb.from('wod_sessions').select('date,slot,box,city,type,title,movements,loads,score,feel,feeling,notes').order('date')).data)||[]; }catch(e){}
-  _prog = { benchmarks: benchmarks, sessions: sessions };
+  try{ strength = await _pageAll(sb,'strength_history','exercise,label,date,value,unit','date'); }catch(e){ strength=[]; }
+  _prog = { benchmarks: benchmarks, sessions: sessions, strength: strength };
   host.innerHTML =
       '<div class="sante-sec">'+progLeonardo()+'</div>'
     + '<div class="sante-sec">'+progSemaine(_prog.sessions)+'</div>'
+    + '<div class="sante-sec">'+progForce(_prog.strength)+'</div>'
     + '<div class="sante-sec">'+progBenchmarks(_prog.benchmarks)+'</div>'
     + '<div class="sante-sec">'+progLibrary(_prog.sessions)+'</div>';
+  progForceDraw();
 }
 
 function progLeonardo(){
@@ -6905,6 +6909,95 @@ function progSemaine(sessions){
     : (missing.length===0 ? "Semaine complète — tu as touché les 6 domaines. 👏"
       : (n+'/6 domaines touchés. À caser : <b>'+missing.join(', ')+'</b>.'));
   return '<h3>🗓️ Complétude de la semaine</h3><div class="dom-row">'+pills+'</div><div class="disclaimer" style="margin-top:10px">'+msg+'</div>';
+}
+
+/* ---- Progression force : sélecteur d'exercice + courbe dans le temps ---- */
+let _progForceEx = null;
+function _progForceGroups(rows){
+  const g = {};
+  (rows||[]).forEach(function(r){
+    if(r.value==null) return;
+    const k = r.exercise;
+    (g[k] = g[k] || { key:k, label:r.label||k, unit:r.unit||'', pts:[] }).pts.push({ date:String(r.date), v:Number(r.value) });
+  });
+  Object.keys(g).forEach(function(k){
+    g[k].pts.sort(function(a,b){ return a.date.localeCompare(b.date); });
+  });
+  return g;
+}
+function progForce(rows){
+  const g = _progForceGroups(rows);
+  const keys = Object.keys(g).filter(function(k){ return g[k].pts.length>=2; });
+  if(!keys.length) return '<h3>📈 Progression force</h3><div class="disclaimer">Pas encore assez d\'historique. Tes maxes datés apparaîtront ici dès qu\'un exercice a au moins 2 mesures.</div>';
+  keys.sort(function(a,b){ return g[a].label.localeCompare(g[b].label,'fr'); });
+  // défaut : exercice avec le plus de points (le plus riche à regarder)
+  if(!_progForceEx || keys.indexOf(_progForceEx)<0){
+    _progForceEx = keys.slice().sort(function(a,b){ return g[b].pts.length-g[a].pts.length; })[0];
+  }
+  const opts = keys.map(function(k){
+    return '<option value="'+k+'"'+(k===_progForceEx?' selected':'')+'>'+g[k].label+' ('+g[k].pts.length+')</option>';
+  }).join('');
+  return '<h3>📈 Progression force</h3>'
+    + '<div class="disclaimer" style="margin-bottom:10px">Ta progression datée sur chaque exercice, depuis ton historique de muscu. '+keys.length+' exercices suivis.</div>'
+    + '<select id="progForceSel" class="prog-sel" onchange="_progForceEx=this.value;progForceDraw()">'+opts+'</select>'
+    + '<div id="progForceChart" style="margin-top:12px"></div>';
+}
+function progForceDraw(){
+  const host = document.getElementById('progForceChart');
+  if(!host) return;
+  const g = _progForceGroups((_prog&&_prog.strength)||[]);
+  const ex = g[_progForceEx];
+  if(!ex || ex.pts.length<2){ host.innerHTML = '<div class="disclaimer">Pas assez de points pour cet exercice.</div>'; return; }
+  const pts = ex.pts, unit = ex.unit;
+  const first = pts[0], last = pts[pts.length-1];
+  const d = last.v - first.v;
+  const pct = first.v ? Math.round(d/first.v*100) : null;
+  const col = d>0?'#22c55e':(d<0?'#f87171':'#8b919e');
+  const dcol = d>0?'#22c55e':(d<0?'#f87171':'#8b919e');
+  // carte résumé
+  const card = '<div class="scards" style="margin-bottom:10px">'
+    + '<div class="scard"><div class="sc-l">Actuel</div><div class="sc-v">'+_fmtv(last.v)+(unit?' '+unit:'')+'</div><div class="sc-s">'+_frDate(last.date)+'</div></div>'
+    + '<div class="scard"><div class="sc-l">Évolution</div><div class="sc-v" style="color:'+dcol+'">'+(d>0?'+':'')+_fmtv(d)+(unit?' '+unit:'')+'</div><div class="sc-s">'+(pct!=null?(pct>0?'+':'')+pct+'% depuis '+_frDate(first.date):'depuis '+_frDate(first.date))+'</div></div>'
+    + '</div>';
+  host.innerHTML = card + _dateChart(pts, col, unit);
+}
+function _fmtv(v){ return (Math.round(v*10)/10).toString().replace('.',','); }
+function _frDate(iso){
+  const m = String(iso).match(/^(\d{4})-(\d{2})/); if(!m) return iso;
+  const MM=['','janv','févr','mars','avr','mai','juin','juil','août','sept','oct','nov','déc'];
+  return MM[parseInt(m[2],10)]+' '+m[1];
+}
+function _dateChart(pts, col, unit){
+  const W=640,H=210, L=42, R=14, T=14, B=30;
+  const t=function(iso){ return new Date(iso+'T00:00:00').getTime(); };
+  const tmin=t(pts[0].date), tmax=t(pts[pts.length-1].date), tspan=(tmax-tmin)||1;
+  const vmin=Math.min.apply(null,pts.map(function(p){return p.v;}));
+  const vmax=Math.max.apply(null,pts.map(function(p){return p.v;}));
+  let lo=vmin, hi=vmax; const pad=((hi-lo)||Math.abs(hi)||1)*0.12; lo-=pad; hi+=pad; const vspan=(hi-lo)||1;
+  const x=function(iso){ return L + ((t(iso)-tmin)/tspan)*(W-L-R); };
+  const y=function(v){ return T + (1-(v-lo)/vspan)*(H-T-B); };
+  const dpath = pts.map(function(p,i){ return (i?'L':'M')+x(p.date).toFixed(1)+' '+y(p.v).toFixed(1); }).join(' ');
+  // zone sous la courbe
+  const area = 'M'+x(pts[0].date).toFixed(1)+' '+(H-B)+' '+pts.map(function(p){return 'L'+x(p.date).toFixed(1)+' '+y(p.v).toFixed(1);}).join(' ')+' L'+x(pts[pts.length-1].date).toFixed(1)+' '+(H-B)+' Z';
+  // repères y : min et max réels
+  const gl=function(v){ return '<line x1="'+L+'" y1="'+y(v).toFixed(1)+'" x2="'+(W-R)+'" y2="'+y(v).toFixed(1)+'" stroke="var(--border,#2a2e38)" stroke-width="1" stroke-dasharray="2 4"/><text x="'+(L-6)+'" y="'+(y(v)+3).toFixed(1)+'" text-anchor="end" font-size="11" fill="var(--muted,#8b919e)">'+_fmtv(v)+'</text>'; };
+  // points + valeur sur le dernier et le premier et les extrêmes
+  const dots = pts.map(function(p,i){
+    const isEnd = (i===0||i===pts.length-1);
+    const r = isEnd?4:2.6;
+    const lbl = isEnd ? '<text x="'+x(p.date).toFixed(1)+'" y="'+(y(p.v)-8).toFixed(1)+'" text-anchor="middle" font-size="11" font-weight="600" fill="'+col+'">'+_fmtv(p.v)+'</text>' : '';
+    return '<circle cx="'+x(p.date).toFixed(1)+'" cy="'+y(p.v).toFixed(1)+'" r="'+r+'" fill="'+col+'"/>'+lbl;
+  }).join('');
+  const uid = 'g'+Math.random().toString(36).slice(2,8);
+  return '<svg viewBox="0 0 '+W+' '+H+'" width="100%" style="height:auto;display:block;overflow:visible">'
+    + '<defs><linearGradient id="'+uid+'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="'+col+'" stop-opacity="0.22"/><stop offset="1" stop-color="'+col+'" stop-opacity="0"/></linearGradient></defs>'
+    + gl(vmin)+gl(vmax)
+    + '<path d="'+area+'" fill="url(#'+uid+')"/>'
+    + '<path d="'+dpath+'" fill="none" stroke="'+col+'" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>'
+    + dots
+    + '<text x="'+L+'" y="'+(H-10)+'" text-anchor="start" font-size="11" fill="var(--muted,#8b919e)">'+_frDate(pts[0].date)+'</text>'
+    + '<text x="'+(W-R)+'" y="'+(H-10)+'" text-anchor="end" font-size="11" fill="var(--muted,#8b919e)">'+_frDate(pts[pts.length-1].date)+'</text>'
+    + '</svg>';
 }
 </script>
 
