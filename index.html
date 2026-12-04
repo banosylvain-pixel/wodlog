@@ -497,6 +497,7 @@
   <button onclick="showView('plan')" id="btnViewPlan">🎯 Plan Open 2026</button>
   <button onclick="showView('sante')" id="btnViewSante">🫀 Santé</button>
   <button onclick="showView('prog')" id="btnViewProg">📊 Progression</button>
+  <button onclick="showView('coach')" id="btnViewCoach">🧭 Coaching</button>
 </div>
 
 <div class="nav-bar">
@@ -967,6 +968,22 @@
     <p>Ton profil complet, tes benchmarks dans le temps, ta bibliothèque de WODs ré-essayables, et ta semaine — lu en direct depuis ta base.</p>
   </div>
   <div id="progBody"></div>
+</div>
+
+<div id="coachPanel" style="display:none">
+  <style>
+  #coachPanel{max-width:880px;margin:0 auto}
+  .coach-card{background:var(--card,#171a21);border:1px solid var(--border,#2a2e38);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+  .coach-card h3{margin:0 0 8px;font-size:1rem;color:var(--text,#e8e9ec)}
+  .coach-card .cc-body{font-size:.88rem;line-height:1.5;color:var(--muted,#aeb4bf);white-space:pre-wrap}
+  .coach-card.accent{border-color:#3b82f655}
+  .coach-updated{font-size:.72rem;color:#8b919e;margin-top:6px}
+  </style>
+  <div class="plan-hero" style="background:linear-gradient(135deg,#1f2b1a,#171a21);">
+    <h2>🧭 Coaching</h2>
+    <p>Ta fiche de référence : profil, principes vérifiés, faiblesses, programmation et repères — lue en direct depuis ta base. C'est ce que je consulte à chaque séance.</p>
+  </div>
+  <div id="coachBody"></div>
 </div>
 
 <div id="app"></div>
@@ -4905,6 +4922,8 @@ function showView(view){
   const btnSante = document.getElementById("btnViewSante");
   const progPanel = document.getElementById("progPanel");
   const btnProg = document.getElementById("btnViewProg");
+  const coachPanel = document.getElementById("coachPanel");
+  const btnCoach = document.getElementById("btnViewCoach");
 
   app.style.display = "none";
   navBar.style.display = "none";
@@ -4915,7 +4934,8 @@ function showView(view){
   if(planPanel) planPanel.style.display = "none";
   if(santePanel) santePanel.style.display = "none";
   if(progPanel) progPanel.style.display = "none";
-  [btnCal, btnStr, btnHist, btnReh, btnSearch, btnPlan, btnSante, btnProg].forEach(b => { if(b) b.classList.remove("active"); });
+  if(coachPanel) coachPanel.style.display = "none";
+  [btnCal, btnStr, btnHist, btnReh, btnSearch, btnPlan, btnSante, btnProg, btnCoach].forEach(b => { if(b) b.classList.remove("active"); });
 
   if(view === "calendar"){
     app.style.display = "block";
@@ -4951,6 +4971,10 @@ function showView(view){
     progPanel.style.display = "block";
     btnProg.classList.add("active");
     initProgView();
+  } else if(view === "coach"){
+    coachPanel.style.display = "block";
+    btnCoach.classList.add("active");
+    initCoachView();
   }
 }
 
@@ -6794,6 +6818,26 @@ async function initProgView(){
     + '<div class="sante-sec">'+progBenchmarks(_prog.benchmarks)+'</div>'
     + '<div class="sante-sec">'+progLibrary(_prog.sessions)+'</div>';
   progForceDraw();
+}
+
+async function initCoachView(){
+  const host = document.getElementById('coachBody');
+  if(!host) return;
+  const sb = window.__sb;
+  if(!sb){ host.innerHTML = santeMsg("Synchronisation indisponible (hors-ligne ?). Reviens quand tu es connecté."); return; }
+  let sess;
+  try { sess = (await sb.auth.getSession()).data.session; } catch(e){ sess = null; }
+  if(!sess){ host.innerHTML = santeMsg("Connecte-toi avec ton code (pastille « Sync » en haut à droite) pour voir ta fiche de coaching."); return; }
+  host.innerHTML = santeMsg("Chargement…");
+  let rows=[];
+  try{ rows = ((await sb.from('coach_sheet').select('section,title,content,position,updated_at').order('position')).data)||[]; }catch(e){}
+  if(!rows.length){ host.innerHTML = santeMsg("Ta fiche de coaching est vide pour l'instant."); return; }
+  const esc = function(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); };
+  const accent = {programmation:1, methode:1, normes:1};
+  host.innerHTML = rows.map(function(r){
+    const up = r.updated_at ? ('<div class="coach-updated">maj '+String(r.updated_at).slice(0,10)+'</div>') : '';
+    return '<div class="coach-card'+(accent[r.section]?' accent':'')+'"><h3>'+esc(r.title||r.section)+'</h3><div class="cc-body">'+esc(r.content)+'</div>'+up+'</div>';
+  }).join('');
 }
 
 function progLeonardo(){
