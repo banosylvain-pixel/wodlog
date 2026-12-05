@@ -373,6 +373,16 @@
   #santePanel svg rect, #santePanel svg circle{ cursor:default; }
   .scard{ cursor:pointer; transition:border-color .15s, background .15s; }
   .scard:hover{ border-color:var(--accent); background:#1b1f27; }
+  .bp-form{ background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px 16px; margin-top:16px; }
+  .bp-row{ display:flex; gap:10px; margin-bottom:10px; }
+  .bp-row label{ flex:1; display:flex; flex-direction:column; font-size:0.68rem; color:var(--muted); gap:4px; }
+  .bp-row input[type=number]{ width:100%; box-sizing:border-box; background:#0f1115; border:1px solid var(--border); color:var(--text); border-radius:8px; padding:12px 10px; font-size:1.1rem; font-weight:700; text-align:center; -moz-appearance:textfield; }
+  .bp-row input::-webkit-outer-spin-button, .bp-row input::-webkit-inner-spin-button{ -webkit-appearance:none; margin:0; }
+  .bp-note{ width:100%; box-sizing:border-box; background:#0f1115; border:1px solid var(--border); color:var(--text); border-radius:8px; padding:9px 10px; font-size:0.85rem; margin-bottom:10px; }
+  .bp-save{ width:100%; background:var(--accent,#3b82f6); color:#fff; border:none; border-radius:9px; padding:12px; font-size:0.92rem; font-weight:700; cursor:pointer; }
+  .bp-save:active{ opacity:.8; }
+  .bp-msg{ text-align:center; font-size:0.78rem; margin-top:8px; min-height:1em; }
+  .bp-tag{ font-size:0.62rem; padding:1px 6px; border-radius:999px; border:1px solid var(--border); color:var(--muted); }
   #trendOverlay{ cursor:crosshair; }
   #santeTip{ position:fixed; z-index:1500; pointer-events:none; background:#171a21; border:1px solid var(--border); border-radius:8px; padding:7px 10px; font-size:0.76rem; color:var(--text); line-height:1.45; display:none; box-shadow:0 4px 14px rgba(0,0,0,.45); max-width:220px; }
   #santeTip b{ color:#fff; }
@@ -6480,7 +6490,7 @@ function renderSanteCards(cyc){
   </div>`;
 }
 
-const SANTE_TABS=[['tend','Tendances'],['sommeil','Sommeil'],['entr','Entraînement'],['fc','FC du jour'],['creuser','Jours à creuser'],['lieux','Lieux'],['journal','Journal'],['j30','30 jours']];
+const SANTE_TABS=[['tend','Tendances'],['sommeil','Sommeil'],['entr','Entraînement'],['fc','FC du jour'],['creuser','Jours à creuser'],['lieux','Lieux'],['tension','Tension'],['journal','Journal'],['j30','30 jours']];
 function renderSanteShell(host){
   host.innerHTML = renderSanteCards(_sante.cycles)
     + `<div class="sante-subnav">${SANTE_TABS.map(([k,l])=>`<button class="stab" data-k="${k}" onclick="santeTab('${k}')">${l}</button>`).join('')}</div>`
@@ -6499,7 +6509,101 @@ function santeTab(k){
   else if(k==='creuser') b.innerHTML=tabCreuser(_sante.creuser);
   else if(k==='journal') b.innerHTML=tabJournal(_sante.journalGap);
   else if(k==='lieux') b.innerHTML=tabLieux(_sante.lieu);
+  else if(k==='tension'){ renderTensionTab(b); }
   else if(k==='j30') b.innerHTML=tabJours30(_sante.cycles);
+}
+
+/* ---- Tension artérielle : saisie + suivi matin/soir + moyenne ---- */
+let _bp = [];
+function _todayLocal(){ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function _frDateShort(iso){ const m=String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/); if(!m) return iso; const MM=['','janv','févr','mars','avr','mai','juin','juil','août','sept','oct','nov','déc']; return parseInt(m[3],10)+' '+MM[parseInt(m[2],10)]; }
+async function renderTensionTab(host){
+  host.innerHTML = santeMsg('Chargement…');
+  const sb = window.__sb;
+  let rows=[];
+  if(sb){ try{ rows = await _pageAll(sb,'blood_pressure','date,moment,sys,dia,pulse,note,created_at','created_at'); }catch(e){} }
+  _bp = rows||[];
+  host.innerHTML = tensionForm() + tensionSummary(_bp) + tensionCharts(_bp) + tensionLog(_bp);
+}
+function tensionForm(){
+  return '<div class="bp-form">'
+    + '<div class="bp-row">'
+    + '<label>SYS<input type="number" id="bpSys" inputmode="numeric" placeholder="120"></label>'
+    + '<label>DIA<input type="number" id="bpDia" inputmode="numeric" placeholder="80"></label>'
+    + '<label>Pouls<input type="number" id="bpPulse" inputmode="numeric" placeholder="64"></label>'
+    + '</div>'
+    + '<div class="bp-row"><select id="bpMoment" class="prog-sel" style="flex:1">'
+    + '<option value="matin">🌅 Matin (repos)</option>'
+    + '<option value="soir">🌙 Soir (repos)</option>'
+    + '<option value="exploratoire">🔎 Exploratoire (hors protocole)</option>'
+    + '</select></div>'
+    + '<input type="text" id="bpNote" class="bp-note" placeholder="Note (optionnel) — ex. après sport, stress…">'
+    + '<button class="bp-save" onclick="saveBP()">Enregistrer la mesure</button>'
+    + '<div id="bpMsg" class="bp-msg"></div></div>';
+}
+async function saveBP(){
+  const g=function(id){ return document.getElementById(id); };
+  const sys=parseInt(g('bpSys').value,10), dia=parseInt(g('bpDia').value,10), pulse=parseInt(g('bpPulse').value,10);
+  const moment=g('bpMoment').value, note=(g('bpNote').value||'').trim()||null;
+  const msg=g('bpMsg');
+  if(!sys||!dia){ msg.style.color='#f87171'; msg.textContent='Entre au moins SYS et DIA.'; return; }
+  if(sys<60||sys>260||dia<30||dia>200){ msg.style.color='#f87171'; msg.textContent='Valeurs hors plage — vérifie.'; return; }
+  const sb=window.__sb;
+  if(!sb){ msg.style.color='#f87171'; msg.textContent='Hors-ligne — reconnecte-toi pour enregistrer.'; return; }
+  msg.style.color='#8b919e'; msg.textContent='Enregistrement…';
+  try{
+    const { error } = await sb.from('blood_pressure').insert({ date:_todayLocal(), moment:moment, sys:sys, dia:dia, pulse:isNaN(pulse)?null:pulse, note:note });
+    if(error){ msg.style.color='#f87171'; msg.textContent='Erreur : '+error.message; return; }
+    renderTensionTab(document.getElementById('santeTabBody'));
+  }catch(e){ msg.style.color='#f87171'; msg.textContent='Erreur réseau.'; }
+}
+function _bpDiag(rows){
+  // mesures de protocole (matin/soir), 7 derniers jours, en excluant le 1er jour si >1 jour
+  const cutoff=new Date(Date.now()-7*86400000).toISOString().slice(0,10);
+  let diag=rows.filter(function(r){ return r.moment!=='exploratoire' && r.sys && r.dia && String(r.date)>=cutoff; });
+  const dates=Array.from(new Set(diag.map(function(r){return r.date;}))).sort();
+  if(dates.length>1){ const drop=dates[0]; diag=diag.filter(function(r){return r.date!==drop;}); }
+  return diag;
+}
+function tensionSummary(rows){
+  const diag=_bpDiag(rows);
+  if(diag.length<2){
+    return '<div class="sante-msg" style="margin-top:14px">Fais tes mesures <b>matin et soir au repos</b> pendant 7 jours. Ta moyenne (hors jour 1 et hors mesures exploratoires) s\'affichera ici dès 2 mesures de protocole.</div>';
+  }
+  const avg=function(k){ const v=diag.filter(function(r){return r[k]!=null;}); return v.length? Math.round(v.reduce(function(a,r){return a+r[k];},0)/v.length):null; };
+  const s=avg('sys'), d=avg('dia'), p=avg('pulse');
+  const ok = s<135 && d<85;
+  const warn = !ok && s<140 && d<90;
+  const col = ok?'#22c55e':(warn?'#f59e0b':'#f87171');
+  const verdict = ok ? 'Dans la norme domicile (< 135/85).' : (warn ? 'Zone limite — à surveiller.' : 'Au-dessus du seuil domicile (135/85) — à montrer au médecin.');
+  const ndays=Array.from(new Set(diag.map(function(r){return r.date;}))).length;
+  return '<div class="scards" style="margin-top:16px">'
+    + '<div class="scard" style="cursor:default"><div class="sc-l">Moyenne SYS/DIA</div><div class="sc-v" style="color:'+col+'">'+s+'/'+d+'</div><div class="sc-s">'+diag.length+' mesures · '+ndays+' j</div></div>'
+    + '<div class="scard" style="cursor:default"><div class="sc-l">Pouls moyen</div><div class="sc-v">'+(p!=null?p:'—')+'</div><div class="sc-s">repos</div></div>'
+    + '<div class="scard" style="cursor:default"><div class="sc-l">Lecture</div><div class="sc-v" style="font-size:.8rem;color:'+col+';line-height:1.3;margin-top:6px">'+verdict+'</div></div>'
+    + '</div>'
+    + '<div class="sante-sec" style="margin-top:8px"><div class="sante-sec sub2" style="margin:0">Seuil domicile = 135/85 (équivaut à 140/90 au cabinet). Si ta moyenne maison reste sous 135/85 alors qu\'au cabinet tu es plus haut → probable effet blouse blanche. Je ne suis pas médecin : apporte ce relevé au tien.</div></div>';
+}
+function tensionCharts(rows){
+  const diag=rows.filter(function(r){ return r.moment!=='exploratoire' && r.sys && r.dia; })
+                 .slice().sort(function(a,b){ return String(a.created_at).localeCompare(String(b.created_at)); });
+  if(diag.length<2) return '';
+  const last=diag.slice(-20);
+  const labels=[_frDateShort(last[0].date), _frDateShort(last[last.length-1].date)];
+  const sysC=lineCard('Systolique (SYS)', labels, last.map(function(r){return r.sys;}), '#f87171');
+  const diaC=lineCard('Diastolique (DIA)', labels, last.map(function(r){return r.dia;}), '#3b82f6');
+  return '<div class="sante-sec" style="margin-top:18px"><h3>📈 Évolution (mesures de protocole)</h3>'+sysC+diaC+'</div>';
+}
+function tensionLog(rows){
+  if(!rows.length) return '';
+  const icon=function(m){ return m==='matin'?'🌅':(m==='soir'?'🌙':'🔎'); };
+  const last=rows.slice().sort(function(a,b){ return String(b.created_at).localeCompare(String(a.created_at)); }).slice(0,30);
+  const trs=last.map(function(r){
+    const note=r.note?('<span class="bp-tag">'+String(r.note).replace(/</g,'&lt;').slice(0,40)+'</span>'):'';
+    return '<tr><td>'+_frDateShort(r.date)+'</td><td>'+icon(r.moment)+'</td><td>'+(r.sys||'—')+'/'+(r.dia||'—')+'</td><td>'+(r.pulse||'—')+'</td><td style="text-align:left">'+note+'</td></tr>';
+  }).join('');
+  return '<div class="sante-sec" style="margin-top:18px"><h3>🗒️ Journal des mesures</h3><div class="sante-table-wrap"><table class="sante-table">'
+    + '<thead><tr><th>Date</th><th></th><th>SYS/DIA</th><th>Pouls</th><th style="text-align:left">Note</th></tr></thead><tbody>'+trs+'</tbody></table></div></div>';
 }
 let _hoverWired=false;
 function wireSanteHover(){
