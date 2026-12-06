@@ -1030,6 +1030,11 @@
   .jr-ex.open .jr-hist{display:block}
   .jr-row{font-size:.8rem;color:#aeb4bf;padding:3px 0}
   .jr-row .jr-rdate{color:#8b919e;display:inline-block;min-width:60px}
+  .jr-val{color:#22c55e;font-weight:700}
+  .jr-pr{color:#f59e0b;font-weight:700;font-size:.72rem;margin:0 6px}
+  .jr-cnt{color:#8b919e;font-size:.72rem;margin-right:6px}
+  .jr-row.best{color:#e8e9ec}
+  .jr-row.best .jr-rdate{color:#f59e0b}
   </style>
   <div class="plan-hero" style="background:linear-gradient(135deg,#1f2b1a,#171a21);">
     <h2>🧭 Coaching</h2>
@@ -7116,10 +7121,19 @@ async function renderJournal(){
   const keys=Object.keys(g).sort((a,b)=>String(g[b].items[0].date).localeCompare(String(g[a].items[0].date)));
   let html='<div class="sante-sec"><h3>📒 Journal des mouvements</h3><div class="disclaimer" style="margin-bottom:8px">Chaque mouvement que tu me donnes s\'empile ici — c\'est ce qui trace ta progression. Touche un exercice pour l\'historique.</div>';
   keys.forEach(k=>{
-    const ex=g[k]; const last=ex.items[0];
-    const hist=ex.items.map(e=>'<div class="jr-row"><span class="jr-rdate">'+_frDateShort(e.date)+'</span> '+_fmtTL(e)+(e.note?' — <span style="color:#8b919e">'+esc(e.note)+'</span>':'')+'</div>').join('');
+    const ex=g[k]; const items=ex.items; const last=items[0];
+    const nums=items.map(e=>e.load_kg!=null?+e.load_kg:null).filter(v=>v!=null);
+    const best=nums.length?Math.max.apply(null,nums):null;
+    const lastNum=last.load_kg!=null?+last.load_kg:null;
+    const isPR=(best!=null&&lastNum!=null&&lastNum>=best&&nums.length>=2);
+    const prBadge=(best!=null&&nums.length>=2)?('<span class="jr-pr">PR '+best+'kg</span>'):'';
+    const hist=items.map(e=>{
+      const isBest=(best!=null&&e.load_kg!=null&&(+e.load_kg)===best&&nums.length>=2);
+      return '<div class="jr-row'+(isBest?' best':'')+'"><span class="jr-rdate">'+_frDateShort(e.date)+'</span> '+_fmtTL(e)+(e.note?' — <span style="color:#8b919e">'+esc(e.note)+'</span>':'')+'</div>';
+    }).join('');
     html+='<div class="jr-ex" onclick="this.classList.toggle(\'open\')">'
-      +'<div class="jr-top"><span class="jr-name">'+esc(ex.label)+'</span><span class="jr-last">'+_fmtTL(last)+'<span class="jr-date">'+_frDateShort(last.date)+'</span></span></div>'
+      +'<div class="jr-top"><span class="jr-name">'+esc(ex.label)+(isPR?' 🏆':'')+'</span>'
+      +'<span class="jr-last"><span class="jr-val">'+_fmtTL(last)+'</span>'+prBadge+'<span class="jr-cnt">'+items.length+'×</span><span class="jr-date">'+_frDateShort(last.date)+'</span></span></div>'
       +'<div class="jr-hist">'+hist+'</div></div>';
   });
   html+='</div>';
