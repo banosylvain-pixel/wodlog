@@ -72,7 +72,7 @@
   .save-btn:hover{background:#2563eb;}
   .saved-tag{color:var(--accent2); font-size:0.75rem; margin-left:6px; display:none;}
   .export-bar{
-    margin:24px 0; display:flex; gap:10px;
+    margin:24px 0; display:flex; gap:10px; flex-wrap:wrap;
   }
   .export-bar button{
     background:var(--card); border:1px solid var(--border); color:var(--text);
@@ -988,6 +988,14 @@
   .coach-card .cc-body{font-size:.88rem;line-height:1.5;color:var(--muted,#aeb4bf);white-space:pre-wrap}
   .coach-card.accent{border-color:#3b82f655}
   .coach-updated{font-size:.72rem;color:#8b919e;margin-top:6px}
+  #todayCard{max-width:880px;margin:0 auto 10px}
+  .today-card{background:linear-gradient(135deg,#17221c,#171a21);border:1px solid #2a2e38;border-left:4px solid var(--accent,#3b82f6);border-radius:12px;padding:14px 16px}
+  .today-card .tc-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+  .today-card .tc-date{font-size:.7rem;color:#8b919e;text-transform:uppercase;letter-spacing:.04em}
+  .today-card .tc-label{font-size:1.05rem;font-weight:800;color:var(--text,#e8e9ec)}
+  .today-card .tc-kind{font-size:.62rem;padding:2px 8px;border-radius:999px;border:1px solid #2a2e38;color:#8b919e}
+  .today-card .tc-detail{font-size:.86rem;line-height:1.5;color:#aeb4bf;white-space:pre-wrap;margin-top:6px}
+  .today-card .tc-toggle{background:transparent;border:none;color:var(--accent,#3b82f6);font-size:.8rem;font-weight:600;cursor:pointer;padding:6px 0 0}
   </style>
   <div class="plan-hero" style="background:linear-gradient(135deg,#1f2b1a,#171a21);">
     <h2>🧭 Coaching</h2>
@@ -996,6 +1004,7 @@
   <div id="coachBody"></div>
 </div>
 
+<div id="todayCard" style="display:none"></div>
 <div id="app"></div>
 
 <script>
@@ -4866,12 +4875,13 @@ function initNav(){
   select.innerHTML = weeks.map((w, i) => `<option value="${i}">${w.label}</option>`).join("");
   select.value = currentWeekIdx;
   renderDayPills();
-  if(currentDate){
-    setTimeout(() => {
-      const el = document.getElementById(`day_${currentDate}`);
-      if(el) el.scrollIntoView({behavior:"auto", block:"start"});
-    }, 50);
-  }
+  setTimeout(() => {
+    // Atterrir sur le jour s'il est dans les données, sinon sur la semaine la plus récente
+    const el = currentDate
+      ? document.getElementById(`day_${currentDate}`)
+      : document.getElementById(`week_${currentWeekIdx}`);
+    if(el) el.scrollIntoView({behavior:"auto", block:"start"});
+  }, 50);
 }
 
 function renderDayPills(){
@@ -4934,6 +4944,7 @@ function showView(view){
   const btnProg = document.getElementById("btnViewProg");
   const coachPanel = document.getElementById("coachPanel");
   const btnCoach = document.getElementById("btnViewCoach");
+  const todayCard = document.getElementById("todayCard");
 
   app.style.display = "none";
   navBar.style.display = "none";
@@ -4945,12 +4956,14 @@ function showView(view){
   if(santePanel) santePanel.style.display = "none";
   if(progPanel) progPanel.style.display = "none";
   if(coachPanel) coachPanel.style.display = "none";
+  if(todayCard) todayCard.style.display = "none";
   [btnCal, btnStr, btnHist, btnReh, btnSearch, btnPlan, btnSante, btnProg, btnCoach].forEach(b => { if(b) b.classList.remove("active"); });
 
   if(view === "calendar"){
     app.style.display = "block";
     navBar.style.display = "block";
     btnCal.classList.add("active");
+    if(window.renderTodaySession) renderTodaySession();
   } else if(view === "strength"){
     strengthPanel.style.display = "block";
     btnStr.classList.add("active");
@@ -6944,6 +6957,29 @@ async function initCoachView(){
   }).join('');
 }
 
+async function renderTodaySession(){
+  const host = document.getElementById('todayCard');
+  if(!host) return;
+  const sb = window.__sb;
+  if(!sb){ host.style.display='none'; return; }
+  const today = (typeof _todayLocal==='function') ? _todayLocal() : new Date().toISOString().slice(0,10);
+  let row=null;
+  try{ const r = await sb.from('daily_plan').select('date,label,detail,kind').eq('date',today).limit(1); row=(r.data&&r.data[0])||null; }catch(e){}
+  if(!row){ host.style.display='none'; return; }
+  const kc = ({force:'#3b82f6',crossfit:'#f59e0b',repos:'#22c55e',easy:'#2dd4bf'})[row.kind] || '#3b82f6';
+  const km = ({force:'💪 Force',crossfit:'🔥 CrossFit',repos:'🛌 Repos',easy:'🚣 Easy'})[row.kind] || '';
+  let dlong=today;
+  try{ dlong=new Date(today+'T00:00:00').toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'}); }catch(e){}
+  const esc = s => String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const detail = row.detail ? ('<div class="tc-detail" id="tcDetail">'+esc(row.detail)+'</div>'
+    + '<button class="tc-toggle" onclick="var d=document.getElementById(\'tcDetail\');var h=d.style.display===\'none\';d.style.display=h?\'block\':\'none\';this.textContent=h?\'Replier le détail\':\'Voir le détail\';">Replier le détail</button>') : '';
+  host.innerHTML = '<div class="today-card" style="border-left-color:'+kc+'">'
+    + '<div class="tc-top"><span class="tc-date">Séance du jour · '+dlong+'</span>'+(km?'<span class="tc-kind">'+km+'</span>':'')+'</div>'
+    + '<div class="tc-label">'+esc(row.label)+'</div>'
+    + detail + '</div>';
+  host.style.display='block';
+}
+
 function progLeonardo(){
   try{ if(typeof loadStrengthProfile==='function') loadStrengthProfile(); }catch(e){}
   try{ if(typeof calculateAndRenderRadar==='function') calculateAndRenderRadar(); }catch(e){}
@@ -7248,6 +7284,7 @@ function _dateChart(pts, col, unit){
       if(vis('historyPanel') && window.initHistoryView){ window.initHistoryView(); }
       if(vis('rehabPanel') && window.initRehabView){ window.initRehabView(); }
       if(vis('santePanel') && window.initSanteView){ window.initSanteView(); }
+      if(vis('app') && window.renderTodaySession){ window.renderTodaySession(); }
     }catch(e){}
   }
   async function onLoggedIn(session){ uid = session.user.id; enablePush(); await pullAll(); }
