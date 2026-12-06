@@ -496,18 +496,22 @@
 <h1>🏋️ CrossFit SYLVAIN — Log de programmation</h1>
 <div class="sub">Données structurées, scores éditables, export JSON pour PilotApp / app perso — <span id="todayLabel"></span></div>
 
-<div class="export-bar">
-  <button onclick="exportJSON()">⬇️ Exporter en JSON</button>
-  <button onclick="window.print()">🖨️ Export PDF</button>
-  <button onclick="showView('calendar')" id="btnViewCalendar" class="active">📅 Calendrier</button>
-  <button onclick="showView('strength')" id="btnViewStrength">💪 Force & Niveaux</button>
-  <button onclick="showView('history')" id="btnViewHistory">📈 Historique & Hero/Open</button>
-  <button onclick="showView('rehab')" id="btnViewRehab">🩹 Rehab</button>
+<div class="export-bar" id="navPrimary">
+  <button onclick="showView('today')" id="btnViewToday" class="active">🏠 Aujourd'hui</button>
+  <button onclick="showView('prog')" id="btnViewProg">📊 Progression</button>
+  <button onclick="showView('sante')" id="btnViewSante">🫀 Santé &amp; Corps</button>
+  <button onclick="showView('coach')" id="btnViewCoach">🧭 Coaching</button>
+  <button onclick="toggleMore()" id="btnMore">🗂️ Plus ▾</button>
+</div>
+<div class="export-bar" id="navSecondary" style="display:none">
+  <button onclick="showView('calendar')" id="btnViewCalendar">📅 Calendrier</button>
+  <button onclick="showView('strength')" id="btnViewStrength">💪 Force &amp; Niveaux</button>
+  <button onclick="showView('history')" id="btnViewHistory">📈 Historique &amp; Hero/Open</button>
   <button onclick="showView('search')" id="btnViewSearch">🔍 Par mouvement</button>
   <button onclick="showView('plan')" id="btnViewPlan">🎯 Plan Open 2026</button>
-  <button onclick="showView('sante')" id="btnViewSante">🫀 Santé</button>
-  <button onclick="showView('prog')" id="btnViewProg">📊 Progression</button>
-  <button onclick="showView('coach')" id="btnViewCoach">🧭 Coaching</button>
+  <button onclick="showView('rehab')" id="btnViewRehab">🩹 Rehab</button>
+  <button onclick="exportJSON()">⬇️ Exporter JSON</button>
+  <button onclick="window.print()">🖨️ Export PDF</button>
 </div>
 
 <div class="nav-bar">
@@ -996,6 +1000,26 @@
   .today-card .tc-kind{font-size:.62rem;padding:2px 8px;border-radius:999px;border:1px solid #2a2e38;color:#8b919e}
   .today-card .tc-detail{font-size:.86rem;line-height:1.5;color:#aeb4bf;white-space:pre-wrap;margin-top:6px}
   .today-card .tc-toggle{background:transparent;border:none;color:var(--accent,#3b82f6);font-size:.8rem;font-weight:600;cursor:pointer;padding:6px 0 0}
+  #todayPanel,#weekView{max-width:880px;margin:0 auto}
+  #btnMore.on{border-color:var(--accent,#3b82f6);color:var(--accent,#3b82f6)}
+  .wk-day{background:var(--card,#171a21);border:1px solid var(--border,#2a2e38);border-left:3px solid #2a2e38;border-radius:10px;padding:10px 14px;margin-bottom:8px}
+  .wk-day[onclick]{cursor:pointer}
+  .wk-day.today{background:#17221c}
+  .wk-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .wk-head .wk-d{font-size:.72rem;color:#8b919e;min-width:52px;font-weight:600}
+  .wk-head .wk-l{font-weight:700;color:var(--text,#e8e9ec);font-size:.92rem}
+  .wk-head .wk-today{font-size:.6rem;padding:1px 7px;border-radius:999px;background:#14321f;border:1px solid #22c55e55;color:#22c55e}
+  .wk-detail{display:none;white-space:pre-wrap;font-size:.83rem;line-height:1.5;color:#aeb4bf;margin-top:8px}
+  .wk-day.open .wk-detail{display:block}
+  .nut-day{background:var(--card,#171a21);border:1px solid var(--border,#2a2e38);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+  .nut-day .nd-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+  .nut-day .nd-date{font-weight:700;font-size:.9rem}
+  .nut-day .nd-tot{font-size:.74rem;color:#8b919e}
+  .nut-item{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:.82rem;border-top:1px solid var(--border,#2a2e38)}
+  .nut-item .ni-desc{color:#cdd2da;flex:1}
+  .nut-item .ni-meta{color:#8b919e;white-space:nowrap}
+  .rate{font-weight:700}
+  .rate.r5,.rate.r4{color:#22c55e}.rate.r3{color:#f59e0b}.rate.r2,.rate.r1{color:#f87171}
   </style>
   <div class="plan-hero" style="background:linear-gradient(135deg,#1f2b1a,#171a21);">
     <h2>🧭 Coaching</h2>
@@ -1004,7 +1028,10 @@
   <div id="coachBody"></div>
 </div>
 
-<div id="todayCard" style="display:none"></div>
+<div id="todayPanel">
+  <div id="todayCard" style="display:none"></div>
+  <div id="weekView"></div>
+</div>
 <div id="app"></div>
 
 <script>
@@ -4866,6 +4893,9 @@ initNav();
 document.getElementById("todayLabel").textContent =
   "Aujourd'hui : " + new Date().toLocaleDateString("fr-FR", { weekday:"long", day:"numeric", month:"long", year:"numeric" });
 
+/* Atterrissage par défaut : la vue « Aujourd'hui » (séance du jour + semaine) */
+try{ showView("today"); }catch(e){}
+
 /* ============================================================
    NAVIGATION — sélecteur de semaine + pills jour + flèches
    ============================================================ */
@@ -4944,7 +4974,9 @@ function showView(view){
   const btnProg = document.getElementById("btnViewProg");
   const coachPanel = document.getElementById("coachPanel");
   const btnCoach = document.getElementById("btnViewCoach");
-  const todayCard = document.getElementById("todayCard");
+  const todayPanel = document.getElementById("todayPanel");
+  const btnToday = document.getElementById("btnViewToday");
+  const navSecondary = document.getElementById("navSecondary");
 
   app.style.display = "none";
   navBar.style.display = "none";
@@ -4956,14 +4988,24 @@ function showView(view){
   if(santePanel) santePanel.style.display = "none";
   if(progPanel) progPanel.style.display = "none";
   if(coachPanel) coachPanel.style.display = "none";
-  if(todayCard) todayCard.style.display = "none";
-  [btnCal, btnStr, btnHist, btnReh, btnSearch, btnPlan, btnSante, btnProg, btnCoach].forEach(b => { if(b) b.classList.remove("active"); });
+  if(todayPanel) todayPanel.style.display = "none";
+  [btnCal, btnStr, btnHist, btnReh, btnSearch, btnPlan, btnSante, btnProg, btnCoach, btnToday].forEach(b => { if(b) b.classList.remove("active"); });
 
-  if(view === "calendar"){
+  // onglets secondaires (sous « Plus ») : garder le menu ouvert quand l'un est actif
+  const secondary = ["calendar","strength","history","search","plan","rehab"];
+  if(navSecondary){ navSecondary.style.display = secondary.includes(view) ? "flex" : "none"; }
+  const btnMore = document.getElementById("btnMore");
+  if(btnMore) btnMore.classList.toggle("on", secondary.includes(view));
+
+  if(view === "today"){
+    todayPanel.style.display = "block";
+    btnToday.classList.add("active");
+    if(window.renderTodaySession) renderTodaySession();
+    if(window.renderWeekView) renderWeekView();
+  } else if(view === "calendar"){
     app.style.display = "block";
     navBar.style.display = "block";
     btnCal.classList.add("active");
-    if(window.renderTodaySession) renderTodaySession();
   } else if(view === "strength"){
     strengthPanel.style.display = "block";
     btnStr.classList.add("active");
@@ -6503,7 +6545,7 @@ function renderSanteCards(cyc){
   </div>`;
 }
 
-const SANTE_TABS=[['tend','Tendances'],['sommeil','Sommeil'],['entr','Entraînement'],['fc','FC du jour'],['creuser','Jours à creuser'],['lieux','Lieux'],['tension','Tension'],['journal','Journal'],['j30','30 jours']];
+const SANTE_TABS=[['tend','Tendances'],['sommeil','Sommeil'],['entr','Entraînement'],['fc','FC du jour'],['creuser','Jours à creuser'],['lieux','Lieux'],['tension','Tension'],['nutrition','Nutrition'],['corps','Corps'],['journal','Journal'],['j30','30 jours']];
 function renderSanteShell(host){
   host.innerHTML = renderSanteCards(_sante.cycles)
     + `<div class="sante-subnav">${SANTE_TABS.map(([k,l])=>`<button class="stab" data-k="${k}" onclick="santeTab('${k}')">${l}</button>`).join('')}</div>`
@@ -6523,7 +6565,60 @@ function santeTab(k){
   else if(k==='journal') b.innerHTML=tabJournal(_sante.journalGap);
   else if(k==='lieux') b.innerHTML=tabLieux(_sante.lieu);
   else if(k==='tension'){ renderTensionTab(b); }
+  else if(k==='nutrition'){ renderNutritionTab(b); }
+  else if(k==='corps'){ renderCorpsTab(b); }
   else if(k==='j30') b.innerHTML=tabJours30(_sante.cycles);
+}
+
+/* ---- Nutrition : repas + notes + totaux du jour ---- */
+async function renderNutritionTab(host){
+  host.innerHTML=santeMsg('Chargement…');
+  const sb=window.__sb; if(!sb){ host.innerHTML=santeMsg('Hors-ligne.'); return; }
+  let rows=[];
+  try{ rows=await _pageAll(sb,'nutrition_log','date,meal,description,est_kcal,protein_g,rating,note','date'); }catch(e){}
+  if(!rows.length){ host.innerHTML=santeMsg('Aucun repas logué pour l\'instant. Envoie tes repas (photo ou texte) à Claude, il les ajoute ici.'); return; }
+  const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const byDate={}; rows.forEach(r=>{ (byDate[r.date]=byDate[r.date]||[]).push(r); });
+  const dates=Object.keys(byDate).sort().reverse().slice(0,21);
+  let html='<div class="sante-sec"><h3>🍽️ Journal alimentaire</h3><div class="disclaimer" style="margin-bottom:8px">Note /5 par repas (5=top protéines/calories maîtrisées · 1=contre-productif). Objectif : lisser vers 15-17% de MG.</div>';
+  dates.forEach(d=>{
+    const items=byDate[d].slice();
+    const kcal=items.reduce((a,r)=>a+(r.est_kcal||0),0);
+    const prot=items.reduce((a,r)=>a+(r.protein_g||0),0);
+    const rated=items.filter(r=>r.rating!=null);
+    const dayRate=rated.length?Math.round(rated.reduce((a,r)=>a+r.rating,0)/rated.length):null;
+    html+='<div class="nut-day"><div class="nd-head"><span class="nd-date">'+_frDateShort(d)+(dayRate?' <span class="rate r'+dayRate+'">'+dayRate+'/5</span>':'')+'</span><span class="nd-tot">~'+kcal+' kcal · '+prot+'g prot</span></div>';
+    items.forEach(r=>{
+      const rt=r.rating!=null?('<span class="rate r'+r.rating+'">'+r.rating+'/5</span>'):'';
+      html+='<div class="nut-item"><span class="ni-desc">'+esc(r.description||r.meal)+'</span><span class="ni-meta">~'+(r.est_kcal||'?')+' kcal · '+(r.protein_g||0)+'g '+rt+'</span></div>';
+    });
+    html+='</div>';
+  });
+  html+='</div>';
+  host.innerHTML=html;
+}
+
+/* ---- Corps : poids & masse grasse ---- */
+async function renderCorpsTab(host){
+  host.innerHTML=santeMsg('Chargement…');
+  const sb=window.__sb; if(!sb){ host.innerHTML=santeMsg('Hors-ligne.'); return; }
+  let rows=[];
+  try{ rows=await _pageAll(sb,'body_metrics','date,weight_kg,body_fat_pct,note','date'); }catch(e){}
+  if(!rows.length){ host.innerHTML=santeMsg('Aucune mesure de poids/masse grasse. Donne-les à Claude (le matin à jeun) et il les suit ici.'); return; }
+  rows=rows.slice().sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+  const last=rows[rows.length-1], first=rows[0];
+  const dW=(last.weight_kg!=null&&first.weight_kg!=null)?(last.weight_kg-first.weight_kg):null;
+  const wPts=rows.filter(r=>r.weight_kg!=null);
+  const fPts=rows.filter(r=>r.body_fat_pct!=null);
+  let html='<div class="sante-sec"><h3>⚖️ Poids & composition</h3>'
+    +'<div class="scards" style="margin-bottom:10px">'
+    +'<div class="scard" style="cursor:default"><div class="sc-l">Poids actuel</div><div class="sc-v">'+(last.weight_kg!=null?last.weight_kg+' kg':'—')+'</div>'+(dW!=null?'<div class="sc-s">'+(dW>0?'+':'')+_fmtv(dW)+' kg depuis '+_frDateShort(first.date)+'</div>':'')+'</div>'
+    +'<div class="scard" style="cursor:default"><div class="sc-l">Masse grasse</div><div class="sc-v">'+(last.body_fat_pct!=null?last.body_fat_pct+' %':'—')+'</div><div class="sc-s">objectif 15-17%</div></div>'
+    +'</div>';
+  if(wPts.length>=2) html+=lineCard('Poids (kg)', [_frDateShort(wPts[0].date),_frDateShort(wPts[wPts.length-1].date)], wPts.map(r=>Number(r.weight_kg)), '#3b82f6');
+  if(fPts.length>=2) html+=lineCard('Masse grasse (%)', [_frDateShort(fPts[0].date),_frDateShort(fPts[fPts.length-1].date)], fPts.map(r=>Number(r.body_fat_pct)), '#f59e0b');
+  html+='<div class="disclaimer" style="margin-top:6px">Pèse-toi 2-3×/sem le matin à jeun ; on regarde la tendance, pas le jour à jour.</div></div>';
+  host.innerHTML=html;
 }
 
 /* ---- Tension artérielle : saisie + suivi matin/soir + moyenne ---- */
@@ -6980,6 +7075,38 @@ async function renderTodaySession(){
   host.style.display='block';
 }
 
+function toggleMore(){
+  const n=document.getElementById('navSecondary'); const b=document.getElementById('btnMore');
+  if(!n) return; const show=n.style.display==='none'||!n.style.display;
+  n.style.display=show?'flex':'none'; if(b) b.classList.toggle('on',show);
+}
+async function renderWeekView(){
+  const host=document.getElementById('weekView'); if(!host) return;
+  const sb=window.__sb; if(!sb){ host.innerHTML=''; return; }
+  const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const today=(typeof _todayLocal==='function')?_todayLocal():new Date().toISOString().slice(0,10);
+  const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  const t=new Date(today+'T00:00:00'); const start=new Date(t); start.setDate(t.getDate()-t.getDay()); // dimanche
+  const end=new Date(start); end.setDate(start.getDate()+6);
+  let rows=[];
+  try{ rows=((await sb.from('daily_plan').select('date,label,detail,kind').gte('date',iso(start)).lte('date',iso(end)).order('date')).data)||[]; }catch(e){}
+  const byDate={}; rows.forEach(r=>byDate[r.date]=r);
+  const DN=['Dim','Lun','Mar','Mer','Jeu','Ven','Sam'];
+  const kcol={force:'#3b82f6',crossfit:'#f59e0b',repos:'#22c55e',easy:'#2dd4bf'};
+  let html='<div class="sante-sec" style="margin-top:4px"><h3>📅 Cette semaine</h3>';
+  for(let i=0;i<7;i++){
+    const d=new Date(start); d.setDate(start.getDate()+i); const ds=iso(d); const r=byDate[ds]; const isToday=ds===today;
+    const col=r?(kcol[r.kind]||'#3b82f6'):'#2a2e38';
+    const clickable=r&&r.detail;
+    html+='<div class="wk-day'+(isToday?' today open':'')+'" style="border-left-color:'+col+'"'+(clickable?' onclick="this.classList.toggle(\'open\')"':'')+'>'
+      +'<div class="wk-head"><span class="wk-d">'+DN[d.getDay()]+' '+d.getDate()+'</span><span class="wk-l">'+(r?esc(r.label):'—')+'</span>'+(isToday?'<span class="wk-today">aujourd\'hui</span>':'')+'</div>'
+      +(clickable?('<div class="wk-detail">'+esc(r.detail)+'</div>'):'')
+      +'</div>';
+  }
+  html+='<div class="disclaimer" style="margin-top:4px">Touche un jour pour voir le détail. Les semaines passées sont dans « Plus → Calendrier ».</div></div>';
+  host.innerHTML=html;
+}
+
 function progLeonardo(){
   try{ if(typeof loadStrengthProfile==='function') loadStrengthProfile(); }catch(e){}
   try{ if(typeof calculateAndRenderRadar==='function') calculateAndRenderRadar(); }catch(e){}
@@ -7284,7 +7411,7 @@ function _dateChart(pts, col, unit){
       if(vis('historyPanel') && window.initHistoryView){ window.initHistoryView(); }
       if(vis('rehabPanel') && window.initRehabView){ window.initRehabView(); }
       if(vis('santePanel') && window.initSanteView){ window.initSanteView(); }
-      if(vis('app') && window.renderTodaySession){ window.renderTodaySession(); }
+      if(vis('todayPanel')){ if(window.renderTodaySession) window.renderTodaySession(); if(window.renderWeekView) window.renderWeekView(); }
     }catch(e){}
   }
   async function onLoggedIn(session){ uid = session.user.id; enablePush(); await pullAll(); }
