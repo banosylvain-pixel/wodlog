@@ -1020,6 +1020,16 @@
   .nut-item .ni-meta{color:#8b919e;white-space:nowrap}
   .rate{font-weight:700}
   .rate.r5,.rate.r4{color:#22c55e}.rate.r3{color:#f59e0b}.rate.r2,.rate.r1{color:#f87171}
+  #journalView{max-width:880px;margin:0 auto}
+  .jr-ex{background:var(--card,#171a21);border:1px solid var(--border,#2a2e38);border-radius:10px;padding:10px 14px;margin-bottom:8px;cursor:pointer}
+  .jr-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+  .jr-name{font-weight:700;font-size:.92rem;color:var(--text,#e8e9ec)}
+  .jr-last{font-size:.8rem;color:#aeb4bf;text-align:right}
+  .jr-last .jr-date{color:#8b919e;font-size:.72rem;margin-left:4px}
+  .jr-hist{display:none;margin-top:8px;border-top:1px solid var(--border,#2a2e38);padding-top:6px}
+  .jr-ex.open .jr-hist{display:block}
+  .jr-row{font-size:.8rem;color:#aeb4bf;padding:3px 0}
+  .jr-row .jr-rdate{color:#8b919e;display:inline-block;min-width:60px}
   </style>
   <div class="plan-hero" style="background:linear-gradient(135deg,#1f2b1a,#171a21);">
     <h2>🧭 Coaching</h2>
@@ -1031,6 +1041,7 @@
 <div id="todayPanel">
   <div id="todayCard" style="display:none"></div>
   <div id="weekView"></div>
+  <div id="journalView"></div>
 </div>
 <div id="app"></div>
 
@@ -5002,6 +5013,7 @@ function showView(view){
     btnToday.classList.add("active");
     if(window.renderTodaySession) renderTodaySession();
     if(window.renderWeekView) renderWeekView();
+    if(window.renderJournal) renderJournal();
   } else if(view === "calendar"){
     app.style.display = "block";
     navBar.style.display = "block";
@@ -7080,6 +7092,39 @@ function toggleMore(){
   if(!n) return; const show=n.style.display==='none'||!n.style.display;
   n.style.display=show?'flex':'none'; if(b) b.classList.toggle('on',show);
 }
+function _fmtTL(e){
+  const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const p=[];
+  if(e.bodyweight) p.push('BW'); else if(e.load_kg!=null) p.push((+e.load_kg)+' kg');
+  if(e.result_text) p.push(esc(e.result_text));
+  if(e.reps) p.push(esc(e.reps));
+  let s=p.join(' · ');
+  if(e.rpe!=null) s+=' · RPE '+(+e.rpe);
+  if(e.feeling!=null) s+=' · ressenti '+(+e.feeling)+'/10';
+  return s;
+}
+async function renderJournal(){
+  const host=document.getElementById('journalView'); if(!host) return;
+  const sb=window.__sb; if(!sb){ host.innerHTML=''; return; }
+  const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  let rows=[];
+  try{ rows=await _pageAll(sb,'training_log','date,exercise,exercise_key,load_kg,bodyweight,reps,rpe,feeling,result_text,note','date'); }catch(e){}
+  if(!rows.length){ host.innerHTML='<div class="sante-sec"><h3>📒 Journal des mouvements</h3><div class="disclaimer">Vide pour l\'instant. Donne tes mouvements à Claude après chaque séance (charge, reps, RPE, ressenti) et ils s\'empilent ici.</div></div>'; return; }
+  const g={};
+  rows.forEach(r=>{ (g[r.exercise_key]=g[r.exercise_key]||{label:r.exercise,items:[]}).items.push(r); });
+  Object.keys(g).forEach(k=>g[k].items.sort((a,b)=>String(b.date).localeCompare(String(a.date))));
+  const keys=Object.keys(g).sort((a,b)=>String(g[b].items[0].date).localeCompare(String(g[a].items[0].date)));
+  let html='<div class="sante-sec"><h3>📒 Journal des mouvements</h3><div class="disclaimer" style="margin-bottom:8px">Chaque mouvement que tu me donnes s\'empile ici — c\'est ce qui trace ta progression. Touche un exercice pour l\'historique.</div>';
+  keys.forEach(k=>{
+    const ex=g[k]; const last=ex.items[0];
+    const hist=ex.items.map(e=>'<div class="jr-row"><span class="jr-rdate">'+_frDateShort(e.date)+'</span> '+_fmtTL(e)+(e.note?' — <span style="color:#8b919e">'+esc(e.note)+'</span>':'')+'</div>').join('');
+    html+='<div class="jr-ex" onclick="this.classList.toggle(\'open\')">'
+      +'<div class="jr-top"><span class="jr-name">'+esc(ex.label)+'</span><span class="jr-last">'+_fmtTL(last)+'<span class="jr-date">'+_frDateShort(last.date)+'</span></span></div>'
+      +'<div class="jr-hist">'+hist+'</div></div>';
+  });
+  html+='</div>';
+  host.innerHTML=html;
+}
 async function renderWeekView(){
   const host=document.getElementById('weekView'); if(!host) return;
   const sb=window.__sb; if(!sb){ host.innerHTML=''; return; }
@@ -7411,7 +7456,7 @@ function _dateChart(pts, col, unit){
       if(vis('historyPanel') && window.initHistoryView){ window.initHistoryView(); }
       if(vis('rehabPanel') && window.initRehabView){ window.initRehabView(); }
       if(vis('santePanel') && window.initSanteView){ window.initSanteView(); }
-      if(vis('todayPanel')){ if(window.renderTodaySession) window.renderTodaySession(); if(window.renderWeekView) window.renderWeekView(); }
+      if(vis('todayPanel')){ if(window.renderTodaySession) window.renderTodaySession(); if(window.renderWeekView) window.renderWeekView(); if(window.renderJournal) window.renderJournal(); }
     }catch(e){}
   }
   async function onLoggedIn(session){ uid = session.user.id; enablePush(); await pullAll(); }
