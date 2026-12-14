@@ -6621,7 +6621,7 @@ async function renderAlimentsTab(host){
   host.innerHTML=santeMsg('Chargement…');
   const sb=window.__sb; if(!sb){ host.innerHTML=santeMsg('Hors-ligne.'); return; }
   let rows=[];
-  try{ rows=await _pageAll(sb,'food_reference','id,category,name,ref_qty,kcal,protein_g,fat_g,carb_g,tier,note','id'); }catch(e){}
+  try{ rows=await _pageAll(sb,'food_reference','id,category,name,ref_qty,kcal,protein_g,fat_g,carb_g,tier,note,icon','id'); }catch(e){}
   if(!rows.length){ host.innerHTML=santeMsg('Aucun aliment de référence. Demande à Claude de les ajouter.'); return; }
   const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   const cats=[]; const byCat={};
@@ -6632,7 +6632,7 @@ async function renderAlimentsTab(host){
     html+='<div style="font-weight:700;margin:14px 0 6px">'+esc(c)+'</div>';
     html+='<div class="sante-table-wrap"><table class="sante-table"><thead><tr><th>Aliment</th><th>Qté</th><th>kcal</th><th>P</th><th>L</th><th>G</th></tr></thead><tbody>';
     byCat[c].forEach(r=>{
-      const nm=(r.tier?r.tier+' ':'')+esc(r.name);
+      const nm=(r.icon?'<span style="font-size:1.2rem;margin-right:6px;vertical-align:middle">'+esc(r.icon)+'</span>':'')+(r.tier?r.tier+' ':'')+esc(r.name);
       const note=r.note?'<div class="sub2">'+esc(r.note)+'</div>':'';
       html+='<tr><td>'+nm+note+'</td><td>'+esc(r.ref_qty||'')+'</td><td>'+(r.kcal!=null?r.kcal:'—')+'</td><td>'+(r.protein_g!=null?_fmtv(r.protein_g):'—')+'</td><td>'+(r.fat_g!=null?_fmtv(r.fat_g):'—')+'</td><td>'+(r.carb_g!=null?_fmtv(r.carb_g):'—')+'</td></tr>';
     });
