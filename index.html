@@ -6562,7 +6562,7 @@ function renderSanteCards(cyc){
   </div>`;
 }
 
-const SANTE_TABS=[['tend','Tendances'],['sommeil','Sommeil'],['entr','Entraînement'],['fc','FC du jour'],['creuser','Jours à creuser'],['lieux','Lieux'],['tension','Tension'],['nutrition','Nutrition'],['corps','Corps'],['journal','Journal'],['j30','30 jours']];
+const SANTE_TABS=[['tend','Tendances'],['sommeil','Sommeil'],['entr','Entraînement'],['fc','FC du jour'],['creuser','Jours à creuser'],['lieux','Lieux'],['tension','Tension'],['nutrition','Nutrition'],['aliments','Aliments'],['corps','Corps'],['journal','Journal'],['j30','30 jours']];
 function renderSanteShell(host){
   host.innerHTML = renderSanteCards(_sante.cycles)
     + `<div class="sante-subnav">${SANTE_TABS.map(([k,l])=>`<button class="stab" data-k="${k}" onclick="santeTab('${k}')">${l}</button>`).join('')}</div>`
@@ -6583,6 +6583,7 @@ function santeTab(k){
   else if(k==='lieux') b.innerHTML=tabLieux(_sante.lieu);
   else if(k==='tension'){ renderTensionTab(b); }
   else if(k==='nutrition'){ renderNutritionTab(b); }
+  else if(k==='aliments'){ renderAlimentsTab(b); }
   else if(k==='corps'){ renderCorpsTab(b); }
   else if(k==='j30') b.innerHTML=tabJours30(_sante.cycles);
 }
@@ -6610,6 +6611,32 @@ async function renderNutritionTab(host){
       html+='<div class="nut-item"><span class="ni-desc">'+esc(r.description||r.meal)+'</span><span class="ni-meta">~'+(r.est_kcal||'?')+' kcal · '+(r.protein_g||0)+'g '+rt+'</span></div>';
     });
     html+='</div>';
+  });
+  html+='</div>';
+  host.innerHTML=html;
+}
+
+/* ---- Aliments de référence : table qualité + macros ---- */
+async function renderAlimentsTab(host){
+  host.innerHTML=santeMsg('Chargement…');
+  const sb=window.__sb; if(!sb){ host.innerHTML=santeMsg('Hors-ligne.'); return; }
+  let rows=[];
+  try{ rows=await _pageAll(sb,'food_reference','id,category,name,ref_qty,kcal,protein_g,fat_g,carb_g,tier,note','id'); }catch(e){}
+  if(!rows.length){ host.innerHTML=santeMsg('Aucun aliment de référence. Demande à Claude de les ajouter.'); return; }
+  const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const cats=[]; const byCat={};
+  rows.forEach(r=>{ if(!byCat[r.category]){ byCat[r.category]=[]; cats.push(r.category); } byCat[r.category].push(r); });
+  let html='<div class="sante-sec"><h3>🍽️ Aliments de référence</h3>'
+    +'<div class="disclaimer" style="margin-bottom:10px">Valeurs de référence (P=protéines, L=lipides, G=glucides, en g). Prioriser les 🟢, surveiller les 🟡, limiter les 🔴. Peser les aliments où la portion dérape vite (feta, avocat, oléagineux, beurre).</div>';
+  cats.forEach(c=>{
+    html+='<div style="font-weight:700;margin:14px 0 6px">'+esc(c)+'</div>';
+    html+='<div class="sante-table-wrap"><table class="sante-table"><thead><tr><th>Aliment</th><th>Qté</th><th>kcal</th><th>P</th><th>L</th><th>G</th></tr></thead><tbody>';
+    byCat[c].forEach(r=>{
+      const nm=(r.tier?r.tier+' ':'')+esc(r.name);
+      const note=r.note?'<div class="sub2">'+esc(r.note)+'</div>':'';
+      html+='<tr><td>'+nm+note+'</td><td>'+esc(r.ref_qty||'')+'</td><td>'+(r.kcal!=null?r.kcal:'—')+'</td><td>'+(r.protein_g!=null?_fmtv(r.protein_g):'—')+'</td><td>'+(r.fat_g!=null?_fmtv(r.fat_g):'—')+'</td><td>'+(r.carb_g!=null?_fmtv(r.carb_g):'—')+'</td></tr>';
+    });
+    html+='</tbody></table></div>';
   });
   html+='</div>';
   host.innerHTML=html;
