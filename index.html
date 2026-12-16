@@ -1041,7 +1041,8 @@
   .mantra.open .m-b{display:block}
   .mantra .m-more{font-size:.72rem;color:#8b919e;margin-top:4px}
   .mantra.open .m-more{display:none}
-  .streaks{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+  .streaks{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}
+  @media(max-width:600px){ .streaks{grid-template-columns:repeat(2,1fr)} }
   .streak{background:var(--card,#171a21);border:1px solid var(--border,#2a2e38);border-radius:10px;padding:10px 6px;text-align:center;min-width:0}
   .streak.hot{border-color:#f59e0b88;background:linear-gradient(180deg,#221b0e,#171a21)}
   .streak .s-e{font-size:1.2rem;line-height:1}
@@ -7276,6 +7277,13 @@ async function renderTodayBoost(){
   const cv=cyc.filter(c=>c&&!c.excluded&&c.recovery!=null&&c.wake_date).sort((a,b)=>String(a.wake_date).localeCompare(String(b.wake_date)));
   const rec={}; cv.forEach(c=>{ rec[c.wake_date]=+c.recovery; });
   const sRec=_streakOf(cv.map(c=>c.wake_date), d=>rec[d]>=67, {loose:true});
+  // jours sans cigarette : à partir de _SOUFFLE_START, un jour terminé sans écart noté compte comme propre
+  let sf=null; try{ sf=((await sb.from('souffle_log').select('date,count').limit(1000)).data)||[]; }catch(e){ sf=null; }
+  const souf={}; (sf||[]).forEach(r=>{ souf[r.date]=(souf[r.date]||0)+(+r.count||0); });
+  const sd={}; Object.keys(souf).forEach(d=>{ sd[d]=1; });
+  for(let x=new Date(_SOUFFLE_START+'T00:00:00'), t1=new Date(today+'T00:00:00'); x<t1; x.setDate(x.getDate()+1)){ sd[x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')]=1; }
+  const sdays=Object.keys(sd).sort();
+  const sSouf=_streakOf(sdays, d=>(souf[d]||0)<=0);
   const tile=(e,s,l,has)=>'<div class="streak'+(has&&s.cur>=3?' hot':'')+'"><div class="s-e">'+e+'</div><div class="s-v">'+(has?(s.cur+' <small>j</small>'):'—')+'</div><div class="s-l">'+l+'</div>'+(has?('<div class="s-r">record '+s.best+' j</div>'):'')+'</div>';
   let html='';
   if(nd.length||cv.length){
@@ -7283,6 +7291,7 @@ async function renderTodayBoost(){
       +tile('💚',sRec,'Récup Whoop verte',cv.length>0)
       +tile('🚫🍺',sAlc,'Sans alcool',nd.length>0)
       +tile('🥩',sProt,'120 g de protéines',nd.length>0)
+      +tile('🚭',sSouf,'Sans cigarette',sf!==null&&sdays.length>0)
       +'</div></div>';
   }
   if(nd.length){
@@ -7301,15 +7310,13 @@ async function renderTodayBoost(){
   // 4) Momentum : niveau global /10
   const gh=document.getElementById('todayMomentum');
   if(gh){
-    let en=[], wk=[], tl=[], sf=[];
+    let en=[], wk=[], tl=[];
     try{ en=await _pageAll(sb,'energy_log','id,date,level','id'); }catch(e){}
     try{ wk=((await sb.from('whoop_workouts').select('local_date,strain').order('local_date',{ascending:false}).limit(300)).data)||[]; }catch(e){}
     try{ tl=await _pageAll(sb,'training_log','date','date'); }catch(e){}
-    try{ sf=((await sb.from('souffle_log').select('date,count').limit(1000)).data)||[]; }catch(e){}
     const ea={}; en.forEach(r=>{ if(r.level!=null){ (ea[r.date]=ea[r.date]||[]).push(+r.level); } });
     const enAvg={}; Object.keys(ea).forEach(d=>{ enAvg[d]=ea[d].reduce((a,b)=>a+b,0)/ea[d].length; });
     const train={}; wk.forEach(w=>{ if(w.local_date&&(+w.strain||0)>=8) train[w.local_date]=1; }); tl.forEach(r=>{ if(r.date) train[r.date]=1; });
-    const souf={}; sf.forEach(r=>{ souf[r.date]=(souf[r.date]||0)+(+r.count||0); });
     gh.innerHTML=_momentumHtml(_momentum({dn:dn,rec:rec,en:enAvg,train:train,souf:souf},today));
   }
 }
@@ -7344,7 +7351,7 @@ function _momentumHtml(arr){
   const ref=arr.length>7?arr[arr.length-8]:null, dlt=ref?(last.M-ref.M):null;
   const sp=arr.slice(-14), W=96,H=40, x=i=>sp.length===1?W/2:(4+i*(W-8)/(sp.length-1)), y=v=>4+(1-v/10)*(H-8);
   const spark='<svg class="mom-spark" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Momentum sur 14 jours"><line x1="0" y1="'+y(5)+'" x2="'+W+'" y2="'+y(5)+'" stroke="#2a2e38" stroke-dasharray="2 3"/><path d="'+sp.map((a,i)=>(i?'L':'M')+x(i).toFixed(1)+' '+y(a.M).toFixed(1)).join(' ')+'" fill="none" stroke="'+col(last.M)+'" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="'+x(sp.length-1).toFixed(1)+'" cy="'+y(last.M).toFixed(1)+'" r="3" fill="'+col(last.M)+'"/></svg>';
-  const L={rec:'😴 Récup',nut:'🍽️ Nutrition',sport:'🏋️ Sport',en:'⚡ Énergie',souf:'🌬️ Souffle'};
+  const L={rec:'😴 Récup',nut:'🍽️ Nutrition',sport:'🏋️ Sport',en:'⚡ Énergie',souf:'🚭 Sans cigarette'};
   const w7=arr.slice(-7); let rows='';
   ['rec','nut','sport','en','souf'].forEach(k=>{ const v=w7.filter(a=>a.p[k]!=null).map(a=>a.p[k]); if(!v.length||(k==='souf'&&v.length<3)) return; const m=v.reduce((a,b)=>a+b,0)/v.length;
     rows+='<span>'+L[k]+'</span><span class="bar"><i style="width:'+(m*10).toFixed(0)+'%;background:'+col(m)+'"></i></span><b>'+_fmtv(m)+'</b>'; });
